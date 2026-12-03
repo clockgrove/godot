@@ -1,0 +1,53 @@
+name: Live
+
+# The live journey: the add-on, headless in the pinned Godot, against a local world that the engine
+# commit pinned in CLOCKGROVE_COMMIT starts with its PostgreSQL (tests/live/run.mjs). It needs a
+# database, so it runs nightly and on demand: `gh workflow run live.yml --ref <branch>`, or, for a
+# pull request before it merges, by adding the `live` label to it (GitHub dispatches only workflows
+# that are already on the default branch).
+on:
+  schedule:
+    - cron: "47 10 * * *" # daily, 2:47 AM Pacific (PST)
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: live-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  journey:
+    if: ${{ github.event_name != 'pull_request' || github.event.label.name == 'live' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          package-manager-cache: false
+
+      - name: Enable the engine's pnpm
+        run: corepack enable
+
+      - name: Fetch and install the pinned engine
+        run: bash scripts/clockgrove.sh fetch
+
+      # The pinned engine's toolchain script: PostgreSQL 18.6 and pgvector 0.8.7.
+      - name: Install PostgreSQL and pgvector
+        run: bash scripts/clockgrove.sh toolchain postgresql pgvector
+
+      - name: Install the pinned Godot
+        run: bash scripts/godot.sh --install-only
+
+      - name: Run the live journey
+        run: node tests/live/run.mjs
