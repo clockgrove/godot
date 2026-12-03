@@ -1,0 +1,11 @@
+# REUSE 3.3 licence metadata (https://reuse.software/spec-3.3/), checked by `reuse lint` in
+# .github/workflows/ci.yml. The annotation overrides in-file text, so prose that quotes a
+# copyright line is not read as one.
+version = 1
+
+# Code, documentation and configuration: Clockgrove's own work.
+[[annotations]]
+precedence = "override"
+path = "**"
+SPDX-FileCopyrightText = "2026 Clockgrove"
+SPDX-License-Identifier = "MIT"

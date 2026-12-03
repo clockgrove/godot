@@ -1,0 +1,4 @@
+# gdlint (gdtoolkit 4.5.0) settings; every other rule keeps its default. The scene decoder refuses
+# a frame with one early return per check, which max-returns would forbid.
+disable:
+  - max-returns
