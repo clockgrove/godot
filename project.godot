@@ -1,0 +1,13 @@
+; The project that holds the add-on, its conformance adapter and its live journey. A game uses only
+; addons/clockgrove/.
+config_version=5
+
+[application]
+
+config/name="Clockgrove for Godot"
+config/features=PackedStringArray("4.7")
+run/flush_stdout_on_print=true
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/clockgrove/plugin.cfg")
