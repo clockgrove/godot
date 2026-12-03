@@ -1,0 +1,65 @@
+name: CI
+
+# The fast tier, on every pull request, merge-queue entry and push to main: licence metadata
+# (REUSE 3.3), then GDScript lint and format (gdtoolkit) and the engine's client conformance suite
+# against the add-on, with the engine commit pinned in CLOCKGROVE_COMMIT and the Godot that
+# scripts/godot.sh pins. The live journey needs PostgreSQL and runs in live.yml, not here.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  reuse:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint REUSE compliance
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
+  checks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The engine's Node.js (its package.json engines) runs its conformance runner;
+      # scripts/clockgrove.sh fetch fails when the pinned commit asks for another one.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          package-manager-cache: false
+
+      - name: Enable the engine's pnpm
+        run: corepack enable
+
+      - name: Fetch and install the pinned engine
+        run: bash scripts/clockgrove.sh fetch
+
+      - name: Install the pinned Godot
+        run: bash scripts/godot.sh --install-only
+
+      - name: Lint and format-check GDScript
+        run: bash scripts/gdscript-check.sh
+
+      - name: Run the client conformance suite
+        run: >-
+          node .clockgrove/packages/client/conformance/cli.mjs --
+          bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
