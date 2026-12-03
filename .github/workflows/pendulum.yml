@@ -45,6 +45,7 @@ env:
   PENDULUM_PUBLISH_TRANSCRIPTS: "false" # true: on a public repository the usage artifacts carry the agent's event stream and sessions readable by anyone signed in to GitHub; false seals them (docs/PRIVACY.md)
   PENDULUM_NOTIFY: kirkmarple-clockgrove#318831919 # login#id: the id pins the account (setup writes it)
   PENDULUM_SETUP: corepack enable && bash scripts/clockgrove.sh fetch && bash scripts/godot.sh --install-only # the engine at CLOCKGROVE_COMMIT (its conformance suite) and the pinned, checksum-verified Godot
+  PENDULUM_LOCAL_SETUP: corepack enable && bash scripts/clockgrove.sh fetch && bash scripts/godot.sh --install-only # the same setup on the local route, so a fresh clone has the engine's packages
   PENDULUM_INSTALL: none # no package manager here; setup fetches what validation needs
   PENDULUM_VALIDATION: 'bash scripts/gdscript-check.sh, parallel: node .clockgrove/packages/client/conformance/cli.mjs -- bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd'
   PENDULUM_BUDGET_COMMAND: ""
