@@ -4,9 +4,10 @@
 ## client's revision and simulation time, and waits while run.mjs advances the paused clock with
 ## the owner credential: run.mjs writes the advanced revision as `{"revision": "<decimal>"}` to
 ## the file at CLOCKGROVE_ADVANCED_FILE. It passes when the client converges to that revision
-## through at least one patch while staying `ready`. Reads the world from CLOCKGROVE_ORIGIN,
-## CLOCKGROVE_SCOPE (JSON) and CLOCKGROVE_CREDENTIAL (the player's), and never prints the
-## credential. Exits 0 when every check passed.
+## through at least one patch while staying `ready`. Last, a second client whose credentials give a
+## token the world refuses must ask for a fresh token once and end `authorization_lost`. Reads the
+## world from CLOCKGROVE_ORIGIN, CLOCKGROVE_SCOPE (JSON) and CLOCKGROVE_CREDENTIAL (the player's),
+## and never prints the credential. Exits 0 when every check passed.
 extends SceneTree
 
 const Client := preload("res://addons/clockgrove/clockgrove_client.gd")
@@ -87,7 +88,34 @@ func _run() -> void:
 	if not converged:
 		return
 	client.disconnect_world()
+	if not await _refused_exchange_is_final(scope):
+		return
 	quit(0)
+
+
+## A token the world refuses (401) is exchanged once more with a fresh token; the second 401 is
+## `authorization_lost`, final, with nothing reconnected. False after a failure was reported.
+func _refused_exchange_is_final(scope: Variant) -> bool:
+	var refused := Client.new()
+	root.add_child(refused)
+	var calls := [0]
+	var credentials := func() -> String:
+		calls[0] += 1
+		return "not-a-token"
+	refused.connect_world(OS.get_environment("CLOCKGROVE_ORIGIN"), scope, credentials)
+	while refused.status in ["connecting", "recovering"]:
+		await refused.status_changed
+	if refused.status != "authorization_lost" or calls[0] != 2:
+		_fail(
+			(
+				"a refused token ended %s after %d tokens; expected authorization_lost after 2"
+				% [refused.status, calls[0]]
+			)
+		)
+		return false
+	print("a refused token: authorization_lost after %d tokens" % calls[0])
+	refused.disconnect_world()
+	return true
 
 
 ## Prints the marker, then waits until the client reaches the revision run.mjs advanced the clock
