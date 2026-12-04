@@ -5,10 +5,13 @@
 ##   node .clockgrove/packages/client/conformance/cli.mjs -- \
 ##     bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
 ##
-## The client gets a fake transport: sockets the runner opens, delivers to and closes, an HTTP
-## transport that reports each request and waits for the runner's answer, and a clock only
-## `advance` moves, with the reconnect jitter fixed at its midpoint. Everything the client does
-## between actions is synchronous, so each action has settled when its handler returns.
+## The client gets a fake transport: sockets the runner opens, delivers to, closes and errors (an
+## error is a close), an HTTP transport that reports each request and waits for the runner's answer
+## (or fails in transport), and a clock only `advance` moves, with the reconnect jitter fixed at its
+## midpoint. The suite drives the scene socket itself, below the connection-ticket exchange, as the
+## engine's SDK adapter does: the client's socket opener opens a fake socket at once, or fails as
+## a socket the platform refuses to create after `refuse`. Everything the client does between
+## actions is synchronous, so each action has settled when its handler returns.
 extends SceneTree
 
 const Client := preload("res://addons/clockgrove/clockgrove_client.gd")
@@ -36,6 +39,7 @@ class FakeTransport:
 
 	var socket: FakeSocket
 	var requests := 0
+	var results := 0
 	var _now := 0
 	var _timers: Array[Dictionary] = []
 	var _next_timer := 0
@@ -101,6 +105,8 @@ class FakeTransport:
 
 var _client: Client
 var _transport := FakeTransport.new()
+var _credential := ""
+var _refusing := false
 
 
 func _initialize() -> void:
@@ -125,6 +131,9 @@ func _initialize() -> void:
 
 
 func _act(action: Dictionary) -> String:
+	if action.type == "refuse":
+		_refusing = true
+		return ""
 	if action.type != "connect" and _client == null:
 		return "connect first"
 	var socket := _transport.socket
@@ -134,29 +143,35 @@ func _act(action: Dictionary) -> String:
 		"connect":
 			_client = Client.new()
 			_client.transport = _transport
+			_client.socket_opener = _open_socket
 			_client.status_changed.connect(_on_status)
-			var credential: String = action.credential
-			_client.connect_world(action.origin, action.scope, func() -> String: return credential)
+			_client.cue_received.connect(_on_cue)
+			_credential = action.credential
+			_client.connect_world(action.origin, action.scope, func() -> String: return _credential)
 		"open":
 			if stream != null:
 				stream.socket_opened(socket, "clockgrove.scene.v1")
 		"deliver":
 			if stream != null:
 				stream.socket_text(socket, action.frame)
-		"close":
+		"close", "error":
 			if stream != null:
 				stream.socket_closed(socket)
 		"advance":
 			_transport.advance(int(action.ms))
 		"command":
-			var before := _transport.requests
+			var before := _transport.requests + _transport.results
 			_command(action.command)
-			if _transport.requests == before:
-				return "the command made no request"
+			if _transport.requests + _transport.results == before:
+				return "the command made no request and has no result"
 		"respond":
 			_transport.answered.emit(
 				{"status": int(action.status), "body": JSON.stringify(action.body)}
 			)
+		"unanswered":
+			_transport.answered.emit({"status": 0, "body": ""})
+		"signOut":
+			_credential = ""
 		_:
 			return "unknown action %s" % action.type
 	return ""
@@ -170,7 +185,20 @@ func _command(command: Dictionary) -> void:
 		result = await _client.influence(
 			command.objectId, command.resourceKind, command.get("expectedRevision", "")
 		)
+	_transport.results += 1
 	_transport.emit({"type": "result", "result": result})
+
+
+## The client's socket opener: a fake socket at once, as the SDK adapter's socket factory, or none
+## once the platform refuses to create sockets.
+func _open_socket(stream: Object, _current: Callable) -> Dictionary:
+	if _refusing:
+		return {"failure": "unavailable"}
+	return {"socket": _transport.open_socket("", PackedStringArray(), stream)}
+
+
+func _on_cue(cue: Dictionary) -> void:
+	_transport.emit({"type": "cue", "dedupeKey": cue.dedupeKey})
 
 
 func _on_status(status: String, scene: Dictionary) -> void:

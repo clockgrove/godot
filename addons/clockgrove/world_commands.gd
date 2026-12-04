@@ -1,12 +1,28 @@
 ## Say and Influence over HTTP, as the scene protocol's "HTTP commands" section states them. Each
 ## command answers `{"receipt": <decoded receipt>}` or `{"refused": <code>}`, plus
-## `"unauthorized": true` on a 401. The code is the server's error code, `not_signed_in` when the
-## credentials callable gave no credential, or `runtime_unavailable` when the request got no
-## answer or the answer did not decode (the server decided nothing).
+## `"unauthorized": true` on a 401 that refused the token. The code is the server's error code when
+## it answered an error status with a string `error`; otherwise one of the protocol's client result
+## codes: `not_signed_in` when the credentials callable gave no token (nothing is sent),
+## `runtime_unavailable` when the request got no answer, `invalid_answer` when the answer does not
+## decode (a 200 that is not the receipt, an error status without a string `error`).
 extends RefCounted
 
-## A command was answered 401: the credential is invalid or expired.
+## A command was answered 401: the token is invalid or expired.
 signal unauthorized
+
+## The 401 reason that is the token issuer's outage, not a lost credential.
+const ISSUER_UNAVAILABLE := "issuer-unavailable"
+## Why a Say audience's observer hears the line, and the detail it perceives.
+const AUDIENCE_REASONS: Array[String] = [
+	"direct-target",
+	"event-actor",
+	"containing-space",
+	"space-contents",
+	"nearby-peer",
+	"ancestor-space",
+	"explicit-subscriber",
+]
+const DETAIL_LEVELS: Array[String] = ["full", "reduced"]
 
 const Decoder := preload("scene_decoder.gd")
 const Revision := preload("revision.gd")
@@ -60,13 +76,16 @@ func _post(path: String, body: Dictionary, receipt: Callable) -> Dictionary:
 	)
 	var answer: Dictionary = await _transport.request(_origin + path, headers, JSON.stringify(body))
 	var status: int = answer.status
-	var value: Variant = JSON.parse_string(answer.body) if not answer.body.is_empty() else null
-	if status != 0 and receipt.call(value, status):
+	if status == 0:
+		return {"refused": "runtime_unavailable"}
+	var text: String = answer.body
+	var value: Variant = JSON.parse_string(text) if not text.is_empty() else null
+	if receipt.call(value, status):
 		return {"receipt": value}
-	var result := {"refused": "runtime_unavailable"}
-	if status != 0 and value is Dictionary and value.get("error") is String and value.error != "":
+	var result := {"refused": "invalid_answer"}
+	if status != 200 and value is Dictionary and value.get("error") is String and value.error != "":
 		result.refused = value.error
-	if status == 401:
+	if status == 401 and not (value is Dictionary and value.get("reason") == ISSUER_UNAVAILABLE):
 		result.unauthorized = true
 		unauthorized.emit()
 	return result
@@ -109,8 +128,8 @@ func _observer(value: Variant, path: String, d: Object) -> bool:
 	return (
 		d._object(value, path, ["observerId", "reason", "detailLevel"], [])
 		and d._id(value.observerId, path + ".observerId")
-		and d._string(value.reason, path + ".reason")
-		and d._string(value.detailLevel, path + ".detailLevel")
+		and d._one_of(value.reason, path + ".reason", AUDIENCE_REASONS)
+		and d._one_of(value.detailLevel, path + ".detailLevel", DETAIL_LEVELS)
 	)
 
 

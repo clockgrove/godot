@@ -41,7 +41,6 @@ const OPERATION_FIELDS := {
 const RECOVERY_REASONS: Array[String] = [
 	"snapshot_required",
 	"revision_unavailable",
-	"asset_manifest_changed",
 	"backpressure",
 	"runtime_restarted",
 ]
@@ -50,8 +49,11 @@ const DISCONNECT_REASONS: Array[String] = [
 	"unsupported_protocol",
 	"unauthorized",
 	"stale_authority_epoch",
+	"authentication_expired",
 	"internal_error",
 ]
+## The snapshot lists a world sends absent rather than empty.
+const OPTIONAL_LISTS: Array[String] = ["routes", "movements", "activities"]
 const UNIT_NAMES: Array[String] = [
 	"metre", "meter", "centimetre", "centimeter", "millimetre", "millimeter"
 ]
@@ -70,6 +72,8 @@ static var _signed := RegEx.create_from_string("^(0|-?[1-9][0-9]*)$")
 static var _timestamp := RegEx.create_from_string(
 	"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.([0-9]{1,9}))?Z$"
 )
+# A subprotocol is an HTTP token; a JWT's base64url segments and dots all are.
+static var _ticket := RegEx.create_from_string("^[A-Za-z0-9_.-]{1,4096}$")
 static var _traceparent := RegEx.create_from_string(
 	"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$"
 )
@@ -218,6 +222,34 @@ static func timestamp_key(value: Variant) -> String:
 	return value.substr(0, 19) + m.get_string(7).rpad(9, "0")
 
 
+## Milliseconds since the Unix epoch of an RFC 3339 UTC timestamp; only differences between two
+## are used (a cue's lifetime). The fraction below a millisecond is dropped.
+static func timestamp_ms(value: String) -> int:
+	var key := timestamp_key(value)
+	var seconds := Time.get_unix_time_from_datetime_string(key.substr(0, 19))
+	return seconds * 1000 + key.substr(19, 3).to_int()
+
+
+## Decodes the answer to `POST /v1/connection-tickets`: exactly `ticket` (an opaque token a
+## subprotocol can carry), `expiresAt`, `expiresInMs` and `authenticationExpiresInMs`
+## (non-negative integers). Answers it with integer values, or an empty Dictionary.
+static func decode_ticket(value: Variant) -> Dictionary:
+	var decoder := new()
+	var keys := ["ticket", "expiresAt", "expiresInMs", "authenticationExpiresInMs"]
+	if not decoder._object(value, "ticket", keys, []):
+		return {}
+	if not (value.ticket is String and _ticket.search(value.ticket) != null):
+		return {}
+	for key: String in keys.slice(1):
+		if not decoder._integer(value[key], key, 0, MAX_SAFE_INTEGER):
+			return {}
+	return {
+		"ticket": value.ticket,
+		"expires_in_ms": int(value.expiresInMs),
+		"authentication_expires_in_ms": int(value.authenticationExpiresInMs),
+	}
+
+
 # --- Compatibility, checked before the shape -------------------------------------------------
 
 
@@ -248,11 +280,6 @@ func _versions(compatibility: Dictionary) -> Dictionary:
 		and not _is_integer_equal(compatibility.projectionVersion, [1, 2])
 	):
 		return _incompatible("unsupported_projection_version", compatibility.projectionVersion)
-	if (
-		compatibility.has("assetManifestVersion")
-		and not _is_integer_equal(compatibility.assetManifestVersion, [3])
-	):
-		return _incompatible("unsupported_asset_manifest_version", null)
 	if (
 		compatibility.has("clientVersion")
 		and not _is_integer_equal(compatibility.clientVersion, [1])
@@ -326,6 +353,11 @@ func _control(value: Dictionary) -> Dictionary:
 
 
 func _snapshot(envelope: Dictionary, payload: Variant) -> Dictionary:
+	# A world sends these lists absent rather than empty; an empty one is accepted as absent.
+	if payload is Dictionary:
+		for field: String in OPTIONAL_LISTS:
+			if payload.get(field) is Array and payload[field].is_empty():
+				payload.erase(field)
 	if not _projection(payload, "payload"):
 		return {}
 	for key in SCOPE_KEYS:
@@ -436,9 +468,12 @@ func _cue(envelope: Dictionary, payload: Variant) -> Dictionary:
 		and _string(payload.dedupeKey, "payload.dedupeKey")
 	):
 		return {}
+	# Validity compares the exact timestamps (to the nanosecond); the lifetime is their difference
+	# in whole milliseconds, so a cue that expires later within sentAt's millisecond lives 0 ms.
 	if timestamp_key(payload.expiresAt) <= timestamp_key(envelope.sentAt):
 		return _fail("payload.expiresAt", "is not after sentAt")
-	return {"kind": "cue", "cue": payload}
+	var lifetime := timestamp_ms(payload.expiresAt) - timestamp_ms(envelope.sentAt)
+	return {"kind": "cue", "cue": payload, "lifetime_ms": lifetime}
 
 
 # --- The projection ---------------------------------------------------------------------------
@@ -597,11 +632,10 @@ func _refer(list: Array, key: String, entities: Dictionary, path: String, distin
 
 
 func _compatibility(value: Variant, path: String) -> bool:
-	var keys := ["projectionVersion", "assetManifestVersion", "clientVersion"]
+	var keys := ["projectionVersion", "clientVersion"]
 	return (
 		_object(value, path, keys, [])
 		and _version(value.projectionVersion, path + ".projectionVersion", [1, 2])
-		and _version(value.assetManifestVersion, path + ".assetManifestVersion", [3])
 		and _version(value.clientVersion, path + ".clientVersion", [1])
 	)
 

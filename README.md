@@ -8,11 +8,11 @@ This add-on is the Godot side of that connection. It keeps the world's current s
 
 ## What you get
 
-- **`ClockgroveClient`**, a node you add to your scene tree. Give it the world's address, the space to observe and a function that returns the player's credential.
+- **`ClockgroveClient`**, a node you add to your scene tree. Give it the world's address, the space to observe and a function that returns a fresh token from your game's sign-in.
 - **The committed scene.** The client applies the world's snapshots and patches in revision order, buffers patches that arrive out of order, asks for what it missed, and only ever shows you a complete scene. `client.scene` is that scene as a Dictionary; `client.revision` is its revision.
 - **One status signal.** `status_changed(status, scene)` reports `connecting`, `ready` and `recovering`, and the final statuses `unavailable`, `authorization_lost` and a compatibility code such as `unsupported_protocol_version`. A dropped connection reconnects on its own with backoff and keeps the last scene on screen meanwhile.
 - **Commands.** `say(actor_id, text)` and `influence(object_id, resource_kind, expected_revision)` send the protocol's exact HTTP requests and return the world's receipt or its refusal code.
-- **Credentials you control.** The client never takes a fixed token. It calls your function when it connects, on every reconnect and before every command, so your game can renew a credential before it expires.
+- **Tokens you control, tickets on the socket.** The client never keeps a token. For each connect and reconnect it calls your function and exchanges the token for a short-lived connection ticket (`POST /v1/connection-tickets`), then opens the scene socket with only that ticket; the token never goes in the socket's URL or subprotocols. It retries a busy or unreachable exchange as the protocol says, reconnects with a fresh token and ticket 5 s before the token's authentication expires, and reports `authorization_lost` when the world refuses the token. It also calls your function before every command.
 - **Strict decoding.** Every frame is checked against the protocol: an unknown field, a newer protocol version or a broken patch stops the scene rather than showing something half-understood.
 - **Proven against the engine's own tests.** The engine's client conformance suite runs against this add-on on every pull request, and a nightly journey connects it to a real local world.
 
@@ -49,7 +49,7 @@ func _ready() -> void:
 	client.connect_world("http://127.0.0.1:8787", scope, _credential)
 
 
-# Called at connect, on every reconnect and before every command. It may await.
+# Called for each connection-ticket exchange and before every command. It may await.
 func _credential() -> String:
 	return await MySignIn.current_credential()
 
@@ -80,6 +80,7 @@ This is early, pre-1.0 software, with no release and no Asset Library entry yet.
 | --- | --- |
 | [`addons/clockgrove`](addons/clockgrove) | The add-on: `ClockgroveClient`, the scene stream, the decoder and the Godot transport |
 | [`conformance/adapter.gd`](conformance/adapter.gd) | Drives the add-on for the engine's client conformance suite |
+| [`tests/unit`](tests/unit) | Unit tests of the connection-ticket exchange and renewal, run by `scripts/gdscript-check.sh` |
 | [`tests/live`](tests/live) | The live journey against a local world |
 | [`scripts`](scripts) | The pinned Godot, the pinned engine and the GDScript checks |
 
@@ -90,7 +91,7 @@ The repository is itself a Godot project holding the add-on. On Linux x86_64, wi
 ```bash
 bash scripts/godot.sh --install-only               # the pinned Godot, checked against its SHA-512
 mise exec -- bash scripts/clockgrove.sh fetch      # the engine, at the commit this add-on is built against
-bash scripts/gdscript-check.sh                     # gdlint and gdformat
+bash scripts/gdscript-check.sh                     # gdlint, gdformat and the unit tests
 mise exec -- node .clockgrove/packages/client/conformance/cli.mjs -- \
   bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
 bash scripts/clockgrove.sh toolchain postgresql pgvector
