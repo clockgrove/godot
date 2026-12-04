@@ -24,6 +24,7 @@ on:
   workflow_run: # CI on Actions finished (GitHub sends no check_suite event for a suite Actions made)
     workflows:
       - CI
+      - Live
     types: [completed]
 # Several accounts of a harness (docs/INSTALL.md, Several accounts), in the env block below; set them with setup's
 # --add-account, --remove-account or --accounts and --auto-account, which also name each account's secrets in the jobs:
@@ -51,12 +52,12 @@ env:
   PENDULUM_BUDGET_COMMAND: ""
   PENDULUM_REGENERATE: "" # writes the paths .gitattributes marks pendulum-generated, in place (docs/INSTALL.md, Generated files); empty: none
   PENDULUM_PROTECTED_PATHS: scripts/clockgrove.sh, scripts/godot.sh # setup runs them on the runner, beside the App key
-  PENDULUM_CI_CHECKS: checks, reuse
+  PENDULUM_CI_CHECKS: checks, reuse, live # live: the live journey against a local world, which runs on every pendulum/ pull request (live.yml)
   PENDULUM_NODE_VERSION: 24.21.0 # the Node.js your CI uses
   PENDULUM_PROJECT: PVT_kwDOEvXlbc4BuYKB # the "Pendulum: godot" board
   # gdtoolkit (gdlint, gdformat) installs from PyPI in validation.
-  PENDULUM_LOCAL_DOMAINS: pypi.org files.pythonhosted.org
-  PENDULUM_ALLOWED_DOMAINS: pypi.org files.pythonhosted.org # the same, for every step on Actions and in a cloud sandbox
+  PENDULUM_LOCAL_DOMAINS: pypi.org files.pythonhosted.org release-assets.githubusercontent.com # gdtoolkit; the pinned Godot's release download
+  PENDULUM_ALLOWED_DOMAINS: pypi.org files.pythonhosted.org release-assets.githubusercontent.com # the same, for every step on Actions and in a cloud sandbox
   PENDULUM_TIME_ZONE: "" # the IANA zone visible times are written in (America/Los_Angeles); empty: the machine's own in local mode, UTC on Actions and in the cloud sandbox
 permissions: # the job token reads code and Actions; every write goes through the App's token
   contents: read
