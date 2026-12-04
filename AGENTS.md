@@ -28,8 +28,8 @@ These rules apply to human and agent contributors alike. [README.md](README.md) 
 
 ## Tests
 
-- Keep only tests that prove a behaviour a game or a player relies on, through the real path, with no duplicate coverage. Today that is the engine's conformance suite (through `conformance/adapter.gd`) and the live journey (`tests/live/`).
-- Pull requests run the fast tier in `.github/workflows/ci.yml`: `reuse lint`, `bash scripts/gdscript-check.sh` and the conformance suite. The live journey needs PostgreSQL and runs in `.github/workflows/live.yml`: nightly, on dispatch, and on a pull request labelled `live`.
+- Keep only tests that prove a behaviour a game or a player relies on, through the real path, with no duplicate coverage. Today that is the engine's conformance suite (through `conformance/adapter.gd`), the add-on's unit tests (`tests/unit/`) for the rules the suite drives below (the connection-ticket exchange and the socket's renewal), and the live journey (`tests/live/`).
+- Pull requests run the fast tier in `.github/workflows/ci.yml`: `reuse lint`, `bash scripts/gdscript-check.sh` (lint, format and the unit tests) and the conformance suite. The live journey needs PostgreSQL and runs in `.github/workflows/live.yml`: nightly, on dispatch, and on a pull request labelled `live`.
 - Godot is the version `scripts/godot.sh` pins, checked against the SHA-512 Godot publishes; CI and local runs use the same script. gdtoolkit is the version `scripts/gdscript-check.sh` pins.
 - Pin every GitHub Action by its full commit SHA, with its version in a comment, on the engine's runner image (`ubuntu-26.04`).
 - Never use `pgrep -f` or `pkill -f`.

@@ -468,9 +468,11 @@ func _cue(envelope: Dictionary, payload: Variant) -> Dictionary:
 		and _string(payload.dedupeKey, "payload.dedupeKey")
 	):
 		return {}
-	var lifetime := timestamp_ms(payload.expiresAt) - timestamp_ms(envelope.sentAt)
-	if lifetime <= 0:
+	# Validity compares the exact timestamps (to the nanosecond); the lifetime is their difference
+	# in whole milliseconds, so a cue that expires later within sentAt's millisecond lives 0 ms.
+	if timestamp_key(payload.expiresAt) <= timestamp_key(envelope.sentAt):
 		return _fail("payload.expiresAt", "is not after sentAt")
+	var lifetime := timestamp_ms(payload.expiresAt) - timestamp_ms(envelope.sentAt)
 	return {"kind": "cue", "cue": payload, "lifetime_ms": lifetime}
 
 

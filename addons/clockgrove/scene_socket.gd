@@ -8,8 +8,9 @@
 ## `issuer-unavailable` twice, after 1 s and then 2 s; any other 401 once, with a fresh token,
 ## except `membership-banned`. A 401 after that retry, a 401 `membership-banned` or a 403 is
 ## `authorization_lost`; an exchange that still fails is a lost connection, reconnected like a
-## closed socket. A ticket with 5 s or less left, measured on the monotonic clock from when the
-## exchange was sent, is exchanged again at once.
+## closed socket. Any other answer (400 `invalid_scene_scope`, a client bug) is not retried: it
+## is final `unavailable`. A ticket with 5 s or less left, measured on the monotonic clock from
+## when the exchange was sent, is exchanged again at once.
 ##
 ## [method open] is the scene stream's opener: it answers `{"socket": socket, "renew_at": ms}`,
 ## where `renew_at` is the transport clock's reading 5 s before the token's authentication expires,
@@ -119,9 +120,12 @@ func exchange(current: Callable) -> Dictionary:
 		if status == 401 and not refreshed and reason != MEMBERSHIP_BANNED:
 			refreshed = true
 			continue
-		if (status != 429 and status < 500) or retry >= RETRY_DELAYS_MS.size():
-			var lost := status == 401 or status == 403
-			return {"failure": "authorization_lost" if lost else "lost"}
+		if status == 401 or status == 403:
+			return {"failure": "authorization_lost"}
+		if status != 429 and status < 500:
+			return {"failure": "unavailable"}  # 400 invalid_scene_scope: a client bug, not retried
+		if retry >= RETRY_DELAYS_MS.size():
+			return {"failure": "lost"}
 		if wait:
 			var pause := Pause.new()
 			_transport.schedule(RETRY_DELAYS_MS[retry], pause.elapsed.emit)

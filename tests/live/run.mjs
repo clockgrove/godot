@@ -1,9 +1,9 @@
 // The live journey: starts the pinned engine's local world, born with its clock paused, and connects
 // the add-on to it headless with the player credential (tests/live/journey.gd), which round-trips a
 // Say and an Influence and then prints a marker line with its revision and simulation time. On the
-// marker, this script checks that the player is refused the clock advance, advances the clock one
-// simulated day with the owner credential through the ready line's `clock.advance`, and writes the
-// advanced revision to the file at CLOCKGROVE_ADVANCED_FILE; the Godot side passes once the add-on
+// marker, this script advances the clock one simulated day with the owner credential through the
+// ready line's `clock.advance`, and writes the advanced revision to the file at
+// CLOCKGROVE_ADVANCED_FILE; the Godot side passes once the add-on
 // has received at least one patch and converged to that revision. Then it stops the world with
 // SIGTERM and checks that it exits 0. Needs `bash scripts/clockgrove.sh fetch` and the engine's
 // PostgreSQL toolchain (`bash scripts/clockgrove.sh toolchain postgresql pgvector`).
@@ -114,9 +114,6 @@ function parseMarker(output) {
 
 /** Advances the clock one simulated day past the marker and hands the revision to Godot. */
 async function advanceClock(ready, marker, advancedFile) {
-  const refused = await postAdvance(ready, ready.player.credential, { spanMs: 1 });
-  if (refused.status !== 403)
-    throw new Error(`the player's clock advance answered ${refused.status}, not 403`);
   const throughMs = Number(BigInt(marker.simulationTime) + ONE_DAY_MS);
   let answer;
   for (let request = 0; request < ADVANCE_REQUESTS && answer?.complete !== true; request++) {

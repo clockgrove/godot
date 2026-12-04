@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Lints and format-checks every GDScript file with gdtoolkit (gdlint and gdformat), at the version
-# pinned below, installed into a Python virtual environment in .gdtoolkit/ (ignored by Git). CI and
-# local runs both use this script. `--write` reformats the files instead of checking them.
+# pinned below, installed into a Python virtual environment in .gdtoolkit/ (ignored by Git), then
+# runs the add-on's unit tests (tests/unit/*_test.gd) headless with the pinned Godot. CI and local
+# runs both use this script. `--write` reformats the files instead, and runs no test.
 #
 # Usage: bash scripts/gdscript-check.sh [--write]
+#        bash scripts/gdscript-check.sh [test title...]   check, then run only the tests so titled
 set -euo pipefail
 
 GDTOOLKIT_VERSION='4.5.0'
@@ -18,7 +20,11 @@ cd "$root"
 paths=(addons conformance tests)
 if [[ "${1:-}" == "--write" ]]; then
   "$venv/bin/gdformat" "${paths[@]}"
-else
-  "$venv/bin/gdformat" --check "${paths[@]}"
+  "$venv/bin/gdlint" "${paths[@]}"
+  exit
 fi
+"$venv/bin/gdformat" --check "${paths[@]}"
 "$venv/bin/gdlint" "${paths[@]}"
+for test in tests/unit/*_test.gd; do
+  bash scripts/godot.sh --headless --no-header --path . --script "res://$test" -- "$@"
+done

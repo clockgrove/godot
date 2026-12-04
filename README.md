@@ -80,6 +80,7 @@ This is early, pre-1.0 software, with no release and no Asset Library entry yet.
 | --- | --- |
 | [`addons/clockgrove`](addons/clockgrove) | The add-on: `ClockgroveClient`, the scene stream, the decoder and the Godot transport |
 | [`conformance/adapter.gd`](conformance/adapter.gd) | Drives the add-on for the engine's client conformance suite |
+| [`tests/unit`](tests/unit) | Unit tests of the connection-ticket exchange and renewal, run by `scripts/gdscript-check.sh` |
 | [`tests/live`](tests/live) | The live journey against a local world |
 | [`scripts`](scripts) | The pinned Godot, the pinned engine and the GDScript checks |
 
@@ -90,7 +91,7 @@ The repository is itself a Godot project holding the add-on. On Linux x86_64, wi
 ```bash
 bash scripts/godot.sh --install-only               # the pinned Godot, checked against its SHA-512
 mise exec -- bash scripts/clockgrove.sh fetch      # the engine, at the commit this add-on is built against
-bash scripts/gdscript-check.sh                     # gdlint and gdformat
+bash scripts/gdscript-check.sh                     # gdlint, gdformat and the unit tests
 mise exec -- node .clockgrove/packages/client/conformance/cli.mjs -- \
   bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
 bash scripts/clockgrove.sh toolchain postgresql pgvector
