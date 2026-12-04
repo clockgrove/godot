@@ -5,14 +5,19 @@
 ##
 ## It has no socket, clock or credential of its own. A transport (ClockgroveClient's Godot
 ## transport, or the conformance adapter's fake) provides `now()`, `schedule(ms, callback)`,
-## `cancel(id)`, `random()` and `open_socket(url, protocols, stream)`, and calls `socket_opened`,
-## `socket_text`, `socket_binary` and `socket_closed` back on this stream.
+## `cancel(id)` and `random()`. An opener (`scene_socket.gd`'s ticket exchange, or the conformance
+## adapter's fake) opens each socket: `opener.call(stream, current)` answers, possibly after
+## awaiting, `{"socket": socket, "renew_at": ms}` or `{"failure": reason}` (`unavailable`,
+## `authorization_lost`, `lost` or `abandoned`), and the socket calls `socket_opened`,
+## `socket_text`, `socket_binary` and `socket_closed` back on this stream (an error before or after
+## opening is a close).
 extends RefCounted
 
 ## Reported each time the status changes, with each newly committed projection, and with each
 ## `recovering`. `scene` is the committed projection, empty when there is none.
 signal changed(status: String, scene: Dictionary)
-## A transient cue, once per dedupe key while it has not expired.
+## A transient cue, at most once per dedupe key while that key counts: for the shown cue's lifetime
+## (`expiresAt` minus the envelope's `sentAt`) from its arrival, on the client's own clock.
 signal cue(cue: Dictionary)
 
 enum { UNCHANGED, COMMITTED, BROKEN }
@@ -21,14 +26,14 @@ const Decoder := preload("scene_decoder.gd")
 const Revision := preload("revision.gd")
 
 const PROTOCOL_VERSION := 1
-const ASSET_MANIFEST_VERSION := 3
 const SCENE_SUBPROTOCOL := "clockgrove.scene.v1"
-const BEARER_PREFIX := "clockgrove.bearer."
 ## SCENE_RECOVERY: buffered patches, the largest revision gap, the gap wait and request lifetime.
 const MAX_BUFFERED := 4
 const MAX_REVISION_GAP := 64
 const GAP_WAIT_MS := 1000
 const REQUEST_LIFETIME_MS := 30000
+## SCENE_OPEN_TIMEOUT_MS: from the start of a connect, the ticket exchange included, to the open.
+const OPEN_TIMEOUT_MS := 30000
 ## SCENE_RECONNECT: the first delay, the attempts, and the delay cap.
 const FIRST_DELAY_MS := 1000
 const RECONNECT_ATTEMPTS := 5
@@ -38,9 +43,8 @@ var status := ""
 ## The committed projection, empty when there is none.
 var scene: Dictionary = {}
 
-var _origin: String
 var _scope: Dictionary
-var _credentials: Callable
+var _opener: Callable
 var _transport: Object
 
 var _final := false
@@ -49,7 +53,10 @@ var _socket: Object = null
 var _socket_open := false
 var _generation := 0
 var _connection_version := 0
-var _delivered: Array[String] = []
+var _delivered: Array[String] = []  # the ledger: the last four delivered revisions
+var _acknowledged := ""  # the revision acknowledged on this connection version and audience
+var _audience_hash := ""  # the audience of the committed or awaited projection; "" for none
+var _renew_at := -1  # when to replace the socket, on the transport's clock; -1 for never
 var _delivered_since_resume := false
 var _ready_on_socket := false
 var _buffer: Array[Dictionary] = []
@@ -61,13 +68,13 @@ var _reconnect_timer := -1
 var _gap_timer := -1
 var _request_timer := -1
 var _delivery_timer := -1
-var _cue_keys := {}
+var _renew_timer := -1
+var _cue_keys := {}  # each shown cue's dedupe key, and when it stops counting
 
 
-func _init(origin: String, scope: Dictionary, credentials: Callable, transport: Object) -> void:
-	_origin = origin
+func _init(scope: Dictionary, opener: Callable, transport: Object) -> void:
 	_scope = scope
-	_credentials = credentials
+	_opener = opener
 	_transport = transport
 
 
@@ -83,13 +90,14 @@ func start() -> void:
 	_stopped = false
 	_reconnects = 0
 	_older_server = false
-	_open()
+	_open(false)
 
 
 ## Retires the socket and stops every timer. Nothing is reported after it.
 func stop() -> void:
 	_stopped = true
 	_retire()
+	_cue_keys.clear()
 
 
 # --- Socket events ----------------------------------------------------------------------------
@@ -105,6 +113,11 @@ func socket_opened(socket: Object, selected_protocol: String) -> void:
 	_send_resume()
 	_cancel(_delivery_timer)
 	_delivery_timer = _transport.schedule(REQUEST_LIFETIME_MS, _on_delivery_timeout)
+	# A token already within the renewal margin is not renewed ahead; the server's
+	# `authentication_expired` renews it instead.
+	var now: int = _transport.now()
+	if _renew_at > now:
+		_renew_timer = _transport.schedule(_renew_at - now, _on_renew_due)
 	_report(false)
 
 
@@ -120,6 +133,7 @@ func socket_text(socket: Object, text: String) -> void:
 			if message.older:
 				_older_server = true
 				_discard_scene()
+				_audience_hash = ""
 				_reconnect()
 			else:
 				_finish(message.code)
@@ -128,7 +142,7 @@ func socket_text(socket: Object, text: String) -> void:
 		"disconnect":
 			_on_disconnect(message.reason)
 		"cue":
-			_on_cue(message.cue)
+			_on_cue(message.cue, message.lifetime_ms)
 		"snapshot", "patch":
 			_on_projection(message)
 
@@ -155,8 +169,6 @@ func _on_recovery(reason: String) -> void:
 			_cancel(_gap_timer)
 			_gap_timer = -1
 			_report(false)
-		"asset_manifest_changed":
-			_finish("unavailable")
 		_:
 			_reconnect()
 
@@ -167,18 +179,23 @@ func _on_disconnect(reason: String) -> void:
 			_finish("authorization_lost")
 		"stale_authority_epoch":
 			_reconnect()
+		"authentication_expired":
+			_renew()
 		_:
 			_finish("unavailable")
 
 
-func _on_cue(payload: Dictionary) -> void:
-	var now_key := Decoder.timestamp_key(Time.get_datetime_string_from_system(true) + "Z")
+## Shows a cue unless its key counts. A key counts from the arrival of the cue shown with it, for
+## that cue's lifetime, on the transport's clock, so the server's clock never matters; a repeat
+## while it counts is not shown and does not extend it.
+func _on_cue(payload: Dictionary, lifetime_ms: int) -> void:
+	var now: int = _transport.now()
 	for key: String in _cue_keys.keys():
-		if _cue_keys[key] <= now_key:
+		if _cue_keys[key] <= now:
 			_cue_keys.erase(key)
 	if _cue_keys.has(payload.dedupeKey):
 		return
-	_cue_keys[payload.dedupeKey] = Decoder.timestamp_key(payload.expiresAt)
+	_cue_keys[payload.dedupeKey] = now + lifetime_ms
 	cue.emit(payload)
 
 
@@ -191,14 +208,16 @@ func _on_projection(message: Dictionary) -> void:
 	if _delivered.size() > 4:
 		_delivered.remove_at(0)
 	var committed := false
-	if not scene.is_empty() and message.audience_hash != scene.audienceHash:
-		# Nothing from the old audience may survive.
-		_discard_scene()
-		if message.kind == "patch":
-			_needed = Revision.later(_needed, message.to)
-			_request_snapshot()
+	var new_audience := false
+	if message.audience_hash != _audience_hash:
+		new_audience = not _audience_hash.is_empty()
+		if new_audience:
+			_new_audience(message)
+		_audience_hash = message.audience_hash
 	if message.kind == "snapshot":
 		committed = _take_snapshot(message)
+	elif new_audience:
+		pass  # the new audience's snapshot is requested
 	elif scene.is_empty():
 		_needed = Revision.later(_needed, message.to)
 		_request_snapshot()
@@ -209,6 +228,25 @@ func _on_projection(message: Dictionary) -> void:
 		return
 	_acknowledge()
 	_report(outcome == COMMITTED)
+
+
+## Nothing from the old audience survives: the projection, the buffer, the requests and the
+## acknowledgement are discarded. The discarded scene is reported first, so nothing a game derived
+## from it survives. A snapshot is then applied as the new audience's whole projection, with no
+## request; a patch cannot be applied without its audience's base, so it requests a snapshot.
+func _new_audience(message: Dictionary) -> void:
+	var had_scene := not scene.is_empty()
+	_discard_scene()
+	_acknowledged = ""
+	_needed = ""
+	_outstanding = ""
+	_cancel(_request_timer)
+	_request_timer = -1
+	if message.kind == "patch":
+		_request_snapshot()
+	elif had_scene and not _final and not _stopped:
+		status = "recovering" if _ready_on_socket else "connecting"
+		changed.emit(status, scene)
 
 
 func _take_snapshot(message: Dictionary) -> bool:
@@ -308,12 +346,20 @@ func _on_commit() -> void:
 		_restart_request_timer()  # progress
 
 
-## Sends `ack` for the committed revision when it was delivered on this connection version and
-## not yet acknowledged, and forgets the delivered revisions up to it.
+## After every projection message, applied, buffered or ignored: sends `ack` for the committed
+## revision when it is in the ledger (delivered on this connection version) and not yet
+## acknowledged, and forgets the ledger entries up to it. Only the committed revision is
+## acknowledged, never another one in the ledger.
 func _acknowledge() -> void:
 	var current := revision()
-	if current.is_empty() or not _delivered.has(current) or not _socket_open:
+	if (
+		current.is_empty()
+		or current == _acknowledged
+		or not _delivered.has(current)
+		or not _socket_open
+	):
 		return
+	_acknowledged = current
 	_delivered = _delivered.filter(
 		func(delivered: String) -> bool: return Revision.compare(delivered, current) > 0
 	)
@@ -333,6 +379,7 @@ func _acknowledge() -> void:
 func _send_resume() -> void:
 	_connection_version += 1
 	_delivered.clear()
+	_acknowledged = ""
 	_delivered_since_resume = false
 	var last: Variant = null
 	if scene.is_empty():
@@ -344,7 +391,6 @@ func _send_resume() -> void:
 			"protocolVersion": PROTOCOL_VERSION,
 			"type": "resume",
 			"lastAppliedRevision": last,
-			"assetManifestVersion": ASSET_MANIFEST_VERSION,
 		}
 	)
 
@@ -395,41 +441,38 @@ func _on_delivery_timeout() -> void:
 # --- Sockets and reconnects -------------------------------------------------------------------
 
 
-func _open() -> void:
+## Opens the next socket through the opener. The open timeout runs from here, the ticket exchange
+## included, so a stalled exchange is a loss like a socket that does not open. A renewal keeps the
+## committed scene and reports no `connecting`.
+func _open(renewal: bool) -> void:
 	_generation += 1
 	var generation := _generation
 	_connection_version = 0
 	_socket_open = false
-	_ready_on_socket = false
+	_ready_on_socket = renewal and not scene.is_empty()
 	_delivered_since_resume = false
-	_report(false)
-	var credential: Variant = await _credentials.call()
-	if generation != _generation or _final or _stopped:
+	_renew_at = -1
+	if not renewal:
+		_report(false)
+	_delivery_timer = _transport.schedule(OPEN_TIMEOUT_MS, _on_delivery_timeout)
+	var current := func() -> bool: return generation == _generation and not _final and not _stopped
+	var opened: Dictionary = await _opener.call(self, current)
+	if not current.call():
+		# A disconnect, a newer connect or the open timeout won; a late socket is closed.
+		if opened.get("socket") != null:
+			opened.socket.close()
 		return
-	if not credential is String or credential.is_empty():
-		push_warning("Clockgrove: the credentials callable gave no credential")
-		_finish("unavailable")
-		return
-	var protocols := PackedStringArray([SCENE_SUBPROTOCOL, BEARER_PREFIX + credential])
-	_socket = _transport.open_socket(_socket_url(), protocols, self)
-	if _socket == null:
-		_finish("unavailable")
-		return
-	# A socket that never opens is a loss too. The protocol bounds only the wait after `resume`,
-	# so the same request lifetime bounds the opening.
-	_delivery_timer = _transport.schedule(REQUEST_LIFETIME_MS, _on_delivery_timeout)
-
-
-func _socket_url() -> String:
-	var url := _origin.trim_suffix("/")
-	if url.begins_with("https://"):
-		url = "wss://" + url.trim_prefix("https://")
-	elif url.begins_with("http://"):
-		url = "ws://" + url.trim_prefix("http://")
-	var query := PackedStringArray()
-	for key in ["tenantId", "worldId", "timelineId", "spaceId"]:
-		query.append("%s=%s" % [key, String(_scope[key]).uri_encode()])
-	return url + "/v1/projection?" + "&".join(query)
+	match opened.get("failure", ""):
+		"":
+			_socket = opened.socket
+			_renew_at = opened.get("renew_at", -1)
+		"authorization_lost":
+			_finish("authorization_lost")
+		"unavailable":
+			# The socket could not be created: final, with no reconnect.
+			_finish("unavailable")
+		_:
+			_reconnect()
 
 
 ## Schedules a reconnect with jittered exponential backoff, keeping the committed scene. The sixth
@@ -450,7 +493,23 @@ func _reconnect() -> void:
 
 func _on_reconnect_due() -> void:
 	_reconnect_timer = -1
-	_open()
+	_open(false)
+
+
+## Replaces the socket at once with one opened with a fresh token and ticket, with no backoff and
+## no reconnect attempt, keeping the committed scene: before the token's authentication expires,
+## and on `disconnect/authentication_expired`. The new socket resumes from the last applied
+## revision.
+func _renew() -> void:
+	_retire()
+	if _outstanding == "backfill":
+		_outstanding = ""  # the new socket's resume carries the committed revision
+	_open(true)
+
+
+func _on_renew_due() -> void:
+	_renew_timer = -1
+	_renew()
 
 
 func _retire() -> void:
@@ -459,12 +518,13 @@ func _retire() -> void:
 		_socket.close()
 	_socket = null
 	_socket_open = false
-	for timer in [_reconnect_timer, _gap_timer, _request_timer, _delivery_timer]:
+	for timer in [_reconnect_timer, _gap_timer, _request_timer, _delivery_timer, _renew_timer]:
 		_cancel(timer)
 	_reconnect_timer = -1
 	_gap_timer = -1
 	_request_timer = -1
 	_delivery_timer = -1
+	_renew_timer = -1
 
 
 func _discard_scene() -> void:
@@ -476,6 +536,8 @@ func _finish(final_status: String) -> void:
 	_retire()
 	_final = true
 	_discard_scene()
+	_audience_hash = ""
+	_cue_keys.clear()
 	_outstanding = ""
 	_needed = ""
 	status = final_status
