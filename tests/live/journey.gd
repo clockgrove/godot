@@ -83,7 +83,8 @@ func _run() -> void:
 		_fail("Influence got no receipt: %s" % offer)
 		return
 	print("Influence receipt: %s" % offer.receipt.status)
-	if not await _converge_after_advance():
+	var converged: bool = await _converge_after_advance()
+	if not converged:
 		return
 	client.disconnect_world()
 	quit(0)
