@@ -2,26 +2,31 @@ name: Live
 
 # The live journey: the add-on, headless in the pinned Godot, against a local world that the engine
 # commit pinned in CLOCKGROVE_COMMIT starts with its PostgreSQL (tests/live/run.mjs). It needs a
-# database, so it runs nightly and on demand: `gh workflow run live.yml --ref <branch>`, or, for a
-# pull request before it merges, by adding the `live` label to it (GitHub dispatches only workflows
-# that are already on the default branch).
+# database, so it runs nightly, on demand (`gh workflow run live.yml --ref <branch>`), on every
+# pull request Pendulum makes (a pendulum/ branch) and on any pull request labelled `live`.
 on:
   schedule:
     - cron: "47 10 * * *" # daily, 2:47 AM Pacific (PST)
   workflow_dispatch:
   pull_request:
-    types: [labeled]
+    types: [opened, synchronize, reopened, labeled]
 
 concurrency:
-  group: live-${{ github.ref }}
-  cancel-in-progress: false
+  group: live-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  journey:
-    if: ${{ github.event_name != 'pull_request' || github.event.label.name == 'live' }}
+  live:
+    # A pull request runs the journey when Pendulum made it (a pendulum/ branch) or it carries the
+    # `live` label, on every event while that holds, so the required `live` check always reports on
+    # the head it judges; any other pull request skips it (a skip passes the check).
+    if: >-
+      github.event_name != 'pull_request' ||
+      startsWith(github.head_ref, 'pendulum/') ||
+      contains(github.event.pull_request.labels.*.name, 'live')
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
