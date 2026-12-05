@@ -12,11 +12,8 @@ const Revision := preload("revision.gd")
 
 const SCOPE_KEYS: Array[String] = ["tenantId", "worldId", "timelineId", "spaceId"]
 const MAX_SAFE_INTEGER := 9007199254740991
-const PROJECTION_V2_FIELDS: Array[String] = [
+const PROJECTION_OPTIONAL_FIELDS: Array[String] = [
 	"pack", "routes", "movements", "activities", "surfaces"
-]
-const V2_OPERATIONS: Array[String] = [
-	"set_pack", "set_routes", "set_movements", "set_activities", "set_surfaces"
 ]
 const OPERATION_FIELDS := {
 	"upsert_entity": "entity",
@@ -277,7 +274,7 @@ func _compatibility_code(value: Dictionary) -> Dictionary:
 func _versions(compatibility: Dictionary) -> Dictionary:
 	if (
 		compatibility.has("projectionVersion")
-		and not _is_integer_equal(compatibility.projectionVersion, [1, 2])
+		and not _is_integer_equal(compatibility.projectionVersion, [2])
 	):
 		return _incompatible("unsupported_projection_version", compatibility.projectionVersion)
 	if (
@@ -391,20 +388,10 @@ func _patch(envelope: Dictionary, payload: Variant) -> Dictionary:
 		return _fail("payload.toRevision", "differs from projectionRevision")
 	if not payload.operations is Array:
 		return _fail("payload.operations", "is not an array")
-	var version_one := false
-	var version_two := false
 	for index in payload.operations.size():
 		var operation: Variant = payload.operations[index]
 		if not _operation(operation, "payload.operations[%d]" % index):
 			return {}
-		if (
-			operation.op == "set_compatibility"
-			and int(operation.compatibility.projectionVersion) == 1
-		):
-			version_one = true
-		version_two = version_two or V2_OPERATIONS.has(operation.op)
-	if version_one and version_two:
-		return _fail("payload.operations", "a version-1 patch carries a version-2 operation")
 	return {
 		"kind": "patch",
 		"message_id": envelope.messageId,
@@ -496,7 +483,7 @@ func _projection(p: Variant, path: String) -> bool:
 			"audienceHash",
 		]
 	)
-	var optional := ["privateCognition"] + PROJECTION_V2_FIELDS
+	var optional := ["privateCognition"] + PROJECTION_OPTIONAL_FIELDS
 	if not _object(p, path, required, optional):
 		return false
 	for key in SCOPE_KEYS:
@@ -517,10 +504,6 @@ func _projection(p: Variant, path: String) -> bool:
 		and _list(p.interactions, path + ".interactions", _interaction)
 	):
 		return false
-	if int(p.compatibility.projectionVersion) == 1:
-		for field in PROJECTION_V2_FIELDS:
-			if p.has(field):
-				return _no(path + "." + field, "is not in a version-1 projection")
 	if (
 		p.has("privateCognition")
 		and not _list(p.privateCognition, path + ".privateCognition", _cognition)
@@ -635,7 +618,7 @@ func _compatibility(value: Variant, path: String) -> bool:
 	var keys := ["projectionVersion", "clientVersion"]
 	return (
 		_object(value, path, keys, [])
-		and _version(value.projectionVersion, path + ".projectionVersion", [1, 2])
+		and _version(value.projectionVersion, path + ".projectionVersion", [2])
 		and _version(value.clientVersion, path + ".clientVersion", [1])
 	)
 
