@@ -48,7 +48,7 @@ env:
   PENDULUM_NOTIFY: kirkmarple-clockgrove#318831919 # login#id: the id pins the account (setup writes it)
   PENDULUM_SETUP: corepack enable && bash scripts/clockgrove.sh fetch && bash scripts/godot.sh --install-only # the engine at CLOCKGROVE_COMMIT (its conformance suite) and the pinned, checksum-verified Godot
   PENDULUM_INSTALL: none # auto (from the lockfile), none, or your own command
-  PENDULUM_VALIDATION: "bash scripts/gdscript-check.sh, parallel: node .clockgrove/packages/client/conformance/cli.mjs -- bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd"
+  PENDULUM_VALIDATION: 'serial: bash scripts/gdscript-check.sh, node .clockgrove/packages/client/conformance/cli.mjs -- bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd'
   PENDULUM_BUDGET_COMMAND: ""
   PENDULUM_REGENERATE: "" # writes the paths .gitattributes marks pendulum-generated, in place (docs/INSTALL.md, Generated files); empty: none
   PENDULUM_PROTECTED_PATHS: scripts/clockgrove.sh, scripts/godot.sh # setup runs them on the runner, beside the App key
@@ -98,7 +98,7 @@ jobs:
       wake_at: "${{ steps.f.outputs.wake_at }}"
       wake_kind: "${{ steps.f.outputs.wake_kind }}"
     steps:
-      - uses: clockgrove/pendulum@babd7458ec32796600d4cb3505b7fa32141a3577 # v0.10.58
+      - uses: clockgrove/pendulum@aa8ac427f419e0ac8e4f53df47863c2ccc527e17 # v0.10.60
         id: f
         with: { mode: dispatch, issue: "${{ inputs.issue }}", app_id: "${{ secrets.PENDULUM_APP_ID }}", app_private_key: "${{ secrets.PENDULUM_APP_PRIVATE_KEY }}", vars: "${{ toJSON(vars) }}" }
   queue-watch:
@@ -118,7 +118,7 @@ jobs:
     permissions: { contents: read, actions: write } # actions: write only for the dispatcher tick
     concurrency: { group: pendulum-queue-watch, cancel-in-progress: false }
     steps:
-      - uses: clockgrove/pendulum@babd7458ec32796600d4cb3505b7fa32141a3577 # v0.10.58
+      - uses: clockgrove/pendulum@aa8ac427f419e0ac8e4f53df47863c2ccc527e17 # v0.10.60
         id: w
         with: { mode: watch, pr: "${{ needs.dispatch.outputs.queue_watch }}", app_id: "${{ secrets.PENDULUM_APP_ID }}", app_private_key: "${{ secrets.PENDULUM_APP_PRIVATE_KEY }}", vars: "${{ toJSON(vars) }}" }
       - name: Dispatch tick (a watched PR left the queue or stalled there, or the watch's time is up)
@@ -165,13 +165,13 @@ jobs:
     permissions: { contents: read, issues: write, actions: write } # actions: write for the tick at the end, triage's rerun of failed CI jobs and cross-OS CI's dispatch
     concurrency: { group: "pendulum-pendulum/${{ matrix.issue }}", cancel-in-progress: false } # one job per Objective, with its review job (which merges): a repeat waits, siblings keep running
     steps:
-      - uses: clockgrove/pendulum@babd7458ec32796600d4cb3505b7fa32141a3577 # v0.10.58
+      - uses: clockgrove/pendulum@aa8ac427f419e0ac8e4f53df47863c2ccc527e17 # v0.10.60
         id: account # several accounts (PENDULUM_ACCOUNTS): the one this stage runs on, so the step below gets only its secrets
         if: env.PENDULUM_ACCOUNTS != ''
         with: { mode: account, rendered_accounts: "", issue: "${{ matrix.issue }}", harness: "${{ inputs.harness }}", app_id: "${{ secrets.PENDULUM_APP_ID }}", app_private_key: "${{ secrets.PENDULUM_APP_PRIVATE_KEY }}", vars: "${{ toJSON(vars) }}" }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: clockgrove/pendulum@babd7458ec32796600d4cb3505b7fa32141a3577 # v0.10.58
+      - uses: clockgrove/pendulum@aa8ac427f419e0ac8e4f53df47863c2ccc527e17 # v0.10.60
         id: f
         with:
           vars: ${{ toJSON(vars) }} # the repository's variables: each PENDULUM_<NAME> one sets that setting over the env block (docs/INSTALL.md, Settings in layers)
@@ -186,7 +186,7 @@ jobs:
           codex_gateway_key: ${{ secrets.PENDULUM_CODEX_GATEWAY_KEY }} # Codex through the Vercel AI Gateway; wins over CODEX_API_KEY when set
           copilot_github_token: ${{ secrets.COPILOT_GITHUB_TOKEN }} # Copilot; a token with only the Copilot Requests permission (required)
           ai_gateway_api_key: ${{ secrets.AI_GATEWAY_API_KEY }} # optional: the gateway's decision models answer red-check triage, the drift advisory, the answer gate, the rebase check, the answer check, the fix-progress check and the edit check; empty, the stage's own harness answers them (decision_route)
-          worker_secret_values: ${{ secrets.PENDULUM_WORKER_SECRET_VALUES }} # optional, with PENDULUM_WORKER_SECRETS in the env block: SOURCE=value lines for the worker's shell only; a dedicated key with a gateway-side budget (docs/PLAN.md, Worker secrets)
+          worker_secret_values: ${{ secrets.PENDULUM_WORKER_SECRET_VALUES }} # optional, with PENDULUM_WORKER_SECRETS in the env block: SOURCE=value lines for the worker's shell only; a dedicated key with a gateway-side budget
           # anthropic_oidc_exchange_url: ${{ vars.ANTHROPIC_OIDC_EXCHANGE_URL }} # Claude federation (with id-token: write above)
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }} # credential: plan only; your own repository only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -206,13 +206,13 @@ jobs:
     permissions: { contents: read, issues: write, actions: write } # actions: write here, for the tick below and triage's rerun of failed CI jobs
     concurrency: { group: "pendulum-${{ github.head_ref }}", cancel-in-progress: false } # the Objective's one group, with its work job (pendulum/<issue>)
     steps:
-      - uses: clockgrove/pendulum@babd7458ec32796600d4cb3505b7fa32141a3577 # v0.10.58
+      - uses: clockgrove/pendulum@aa8ac427f419e0ac8e4f53df47863c2ccc527e17 # v0.10.60
         id: account # several accounts (PENDULUM_ACCOUNTS): the one this stage runs on, so the step below gets only its secrets
         if: env.PENDULUM_ACCOUNTS != ''
         with: { mode: account, rendered_accounts: "", harness: "${{ inputs.harness }}", app_id: "${{ secrets.PENDULUM_APP_ID }}", app_private_key: "${{ secrets.PENDULUM_APP_PRIVATE_KEY }}", vars: "${{ toJSON(vars) }}" }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: clockgrove/pendulum@babd7458ec32796600d4cb3505b7fa32141a3577 # v0.10.58
+      - uses: clockgrove/pendulum@aa8ac427f419e0ac8e4f53df47863c2ccc527e17 # v0.10.60
         id: f
         with:
           vars: ${{ toJSON(vars) }}
