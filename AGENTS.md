@@ -5,6 +5,7 @@ These rules apply to human and agent contributors alike. [README.md](README.md) 
 ## This repository is public
 
 - Never commit credentials, tokens, personal data or private source, and never put them in an issue, a pull request or a log you publish. A local world's ready line carries credentials: parse it, never print it. Use synthetic values in tests and reproductions.
+- Every issue has a native type (`Feature`, `Task` or `Bug`) and exactly one priority label (`P0`, `P1`, `P2`), both set in the filing call, with no skill needed: `gh issue create --type <Feature|Task|Bug> --label <P0|P1|P2> --title … --body …`. A label never stands in for the type.
 - Everything committed here is published under the MIT licence; [REUSE.toml](REUSE.toml) gives every file its licence and copyright, and `reuse lint` checks it. Code or data that is not original work of this project needs an annotation there naming its source and licence.
 
 ## A client, nothing upstream
