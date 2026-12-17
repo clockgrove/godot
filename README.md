@@ -14,6 +14,7 @@ This add-on is the Godot side of that connection. It keeps the world's current s
 - **Commands.** `say(actor_id, text)` and `influence(object_id, resource_kind, expected_revision)` send the protocol's exact HTTP requests and return the world's receipt or its refusal code.
 - **Physics, day and night, routes and cues.** `physics_changed(object_id, physics)`, `environment_changed(environment)`, `movement_changed(object_id, movement)` and `cue_positioned(cue)` hand you typed `ClockgroveTypes` values in metres, with `physics(object_id)`, `environment()`, `movement(object_id)` and `frame(frame_id)` to read them back. `move_object(object_id, pose, expected_revision)` sends where a movable object came to rest. See [Bodies, light, walks and sounds](#bodies-light-walks-and-sounds).
 - **What your character perceives.** `perceived(perception)` brings each thing the connection's persona or view perceives, with an English `description`, its `modality` and `detailLevel`; the client acknowledges it, and a reconnect resumes the feed after it. `perception_gap` says some were missed. `describe_space()` asks for the current space's description (false when the socket is not open), which arrives on `space_described(description)` with its exits and visible entities.
+- **Captions, screen readers and speech.** `ClockgroveNarrator` captions each perception, with the direction a sound came from relative to your camera, announces it to screen readers, reads where the viewer is on F2 and can speak through Godot's text-to-speech. See [Captions and screen readers](#captions-and-screen-readers).
 - **Tokens you control, tickets on the socket.** The client never keeps a token. For each connect and reconnect it calls your function and exchanges the token for a short-lived connection ticket (`POST /v1/connection-tickets`), then opens the scene socket with only that ticket; the token never goes in the socket's URL or subprotocols. It retries a busy or unreachable exchange as the protocol says, reconnects with a fresh token and ticket 5 s before the token's authentication expires, and reports `authorization_lost` when the world refuses the token. It also calls your function before every command.
 - **Strict decoding.** Every frame is checked against the protocol: an unknown field, a newer protocol version or a broken patch stops the scene rather than showing something half-understood.
 - **Proven against the engine's own tests.** The engine's client conformance suite runs against this add-on on every pull request, and a nightly journey connects it to a real local world.
@@ -186,15 +187,31 @@ Connect them in `_ready()`:
 	client.cue_positioned.connect(_on_cue)
 ```
 
+## Captions and screen readers
+
+`ClockgroveNarrator` turns what the client perceives into captions and announcements. Add it beside the client:
+
+```gdscript
+var narrator := ClockgroveNarrator.new()
+narrator.client = client
+add_child(narrator)
+```
+
+- **Captions.** Each perception's description shows at the bottom of the screen, the latest three for five seconds each. When the perception names an entity whose pose is in the scene, the caption says where it is relative to the current camera: "A loud thud from the desk, to your left." (ahead, behind, to your left or right with a `Camera3D`; left or right with a `Camera2D`). A gap in the feed is captioned "Some events were missed." `captioned(text)` reports each one.
+- **Screen readers.** Each perception is also announced through Godot's accessibility support (a polite live region), at most one announcement every 1.5 s; the ones in between are read together, the latest three. `announced(text)` reports each one.
+- **Where am I.** The `clockgrove_describe_location` input action (F2 unless your game binds it) calls `describe_location()`, and the space's name, description, exits and what is visible are read at once.
+- **Speech.** With `speech_enabled`, each announcement is also spoken with Godot's text-to-speech in the player's language, when the platform has a voice. Speech is off by default, and your project must turn on the `audio/general/text_to_speech` project setting for it. `speech_requested(text)` reports each one, so a game can use its own voice instead.
+- **Settings.** `captions_enabled` (on by default) and `speech_enabled` are saved to `user://clockgrove_accessibility.cfg` on change and loaded when the narrator is ready. Drop a `ClockgroveAccessibilitySettings` into your settings menu and set its `narrator` for the two switches.
+
 ## Status
 
-This is early, pre-1.0 software, with no release and no Asset Library entry yet. The add-on covers the scene feed, physics, environment, routes, positioned cues, Say, Influence and settled moves. It does not yet change the viewed space, ask for selection, conversation or operator detail, or hold private conversations (Talk), and it reports an upgrade the server refused only as a lost connection, since Godot's WebSocket does not expose the refusal's status. Issues are welcome. Pull requests from outside contributors are not accepted before 1.0.
+This is early, pre-1.0 software, with no release and no Asset Library entry yet. The add-on covers the scene feed, physics, environment, routes, positioned cues, perceptions with captions and screen-reader announcements, Say, Influence and settled moves. It does not yet change the viewed space, ask for selection, conversation or operator detail, or hold private conversations (Talk), and it reports an upgrade the server refused only as a lost connection, since Godot's WebSocket does not expose the refusal's status. Issues are welcome. Pull requests from outside contributors are not accepted before 1.0.
 
 ## Find your way around
 
 | Path | What it is |
 | --- | --- |
-| [`addons/clockgrove`](addons/clockgrove) | The add-on: `ClockgroveClient`, the scene stream, the decoder and the Godot transport |
+| [`addons/clockgrove`](addons/clockgrove) | The add-on: `ClockgroveClient`, the narrator and its settings, the scene stream, the decoder and the Godot transport |
 | [`conformance/adapter.gd`](conformance/adapter.gd) | Drives the add-on for the engine's client conformance suite |
 | [`tests/unit`](tests/unit) | Unit tests of the connection-ticket exchange and renewal, run by `scripts/gdscript-check.sh` |
 | [`tests/live`](tests/live) | The live journey against a local world |
