@@ -7,7 +7,9 @@ extends Node
 ## observe and a [Callable] that returns a fresh token from the game's sign-in. The client
 ## exchanges the token for a connection ticket and opens the scene socket with the ticket, keeps
 ## the committed projection ([member scene]) and its revision, and reports each status change with
-## [signal status_changed].
+## [signal status_changed]. Beside the scene, it reports what the connection's persona or view
+## perceives with [signal perceived], and the anchor's description, on [method describe_space],
+## with [signal space_described].
 ## [codeblock]
 ## var client := ClockgroveClient.new()
 ## add_child(client)
@@ -43,6 +45,21 @@ signal movement_changed(object_id: String, movement: Types.Movement)
 ## A cue that carries a pose, with its position in the committed frame it names (when that frame
 ## and version are committed). Emitted right after its [signal cue_received].
 signal cue_positioned(cue: Types.Cue)
+## The connection's persona or view perceived something: [param perception] holds
+## [code]cursor[/code], [code]resolverVersion[/code], [code]reasonCode[/code],
+## [code]modality[/code], [code]detailLevel[/code] ([code]full[/code] or [code]reduced[/code]),
+## [code]spaceId[/code], [code]simulationTime[/code] (a decimal string) and an English
+## [code]description[/code], plus [code]actorId[/code] and [code]targetId[/code] when present at
+## full detail. It never changes the scene. Once every listener returns it is acknowledged, and a
+## reconnect resumes the feed after it.
+signal perceived(perception: Dictionary)
+## The world could not replay every perception since the last one received: some were missed.
+signal perception_gap
+## The anchor's description, the answer to [method describe_space]: [code]spaceId[/code],
+## [code]name[/code], [code]description[/code], [code]exits[/code] (each [code]name[/code] and
+## [code]to[/code]) and the visible [code]entities[/code] (each [code]id[/code], [code]name[/code],
+## [code]description[/code] and [code]visibleState[/code], a list of strings).
+signal space_described(description: Dictionary)
 
 const SceneStream := preload("scene_stream.gd")
 const WorldCommands := preload("world_commands.gd")
@@ -110,6 +127,9 @@ func connect_world(origin: String, scope: Dictionary, credentials: Callable) -> 
 	_stream = SceneStream.new(scope.duplicate(), opener, transport)
 	_stream.changed.connect(_on_stream_changed)
 	_stream.cue.connect(_on_stream_cue)
+	_stream.perception.connect(perceived.emit)
+	_stream.perception_gap.connect(perception_gap.emit)
+	_stream.space_description.connect(space_described.emit)
 	_commands = WorldCommands.new(origin, scope.duplicate(), credentials, transport)
 	_commands.unauthorized.connect(unauthorized.emit)
 	_stream.start()
@@ -128,6 +148,12 @@ func disconnect_world() -> void:
 	_stream = null
 	_commands = null
 	_forget_fields()
+
+
+## Asks the world to describe the anchor's space; [signal space_described] brings the answer.
+## Answers false, sending nothing, when the scene socket is not open.
+func describe_space() -> bool:
+	return _stream != null and _stream.describe_space()
 
 
 ## [param object_id]'s physical properties in the committed projection; null when the entity is

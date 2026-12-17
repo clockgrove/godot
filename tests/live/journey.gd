@@ -1,11 +1,14 @@
 ## The live journey's Godot side: connects ClockgroveClient to the local world that run.mjs
-## started, waits for `ready` with the fixture world's entities, and round-trips a Say and an
+## started, waits for `ready` with the fixture world's entities, asks the world to describe the
+## player's space and checks the description is of the scope's space, and round-trips a Say and an
 ## Influence. Then it prints one marker line, a JSON object with `"journey": "ready"` and the
 ## client's revision and simulation time, and waits while run.mjs advances the paused clock with
 ## the owner credential: run.mjs writes the advanced revision as `{"revision": "<decimal>"}` to
 ## the file at CLOCKGROVE_ADVANCED_FILE. It passes when the client converges to that revision
-## through at least one patch while staying `ready`. Last, a second client whose credentials give a
-## token the world refuses must ask for a fresh token once and end `authorization_lost`. Reads the
+## through at least one patch while staying `ready`, and the perception feed (collected from the
+## start; the advanced day is the scripted event) has delivered at least one perception, every one
+## of the scope's space with a description. Last, a second client whose credentials give a token
+## the world refuses must ask for a fresh token once and end `authorization_lost`. Reads the
 ## world from CLOCKGROVE_ORIGIN, CLOCKGROVE_SCOPE (JSON) and CLOCKGROVE_CREDENTIAL (the player's),
 ## and never prints the credential. Exits 0 when every check passed.
 extends SceneTree
@@ -37,6 +40,8 @@ const LIMIT_SECONDS := 180.0
 
 ## Every status_changed emission after the marker, as [status, revision] pairs.
 var _emissions: Array[Array] = []
+## Every perception the client received, in order.
+var _perceptions: Array[Dictionary] = []
 var _client: Client
 
 
@@ -55,6 +60,7 @@ func _run() -> void:
 	var credentials := func() -> String:
 		await process_frame
 		return credential
+	client.perceived.connect(func(perception: Dictionary) -> void: _perceptions.append(perception))
 	client.connect_world(OS.get_environment("CLOCKGROVE_ORIGIN"), scope, credentials)
 	while client.status != "ready":
 		await client.status_changed
@@ -69,6 +75,14 @@ func _run() -> void:
 	if entities != EXPECTED_ENTITIES:
 		_fail("expected the entities %s" % [EXPECTED_ENTITIES])
 		return
+	if not client.describe_space():
+		_fail("describe_space was not sent")
+		return
+	var room: Dictionary = await client.space_described
+	if room.spaceId != scope.spaceId or str(room.description).strip_edges().is_empty():
+		_fail("the space description is not of %s or is blank" % scope.spaceId)
+		return
+	print("room: %s, %d exits, %d entities" % [room.name, room.exits.size(), room.entities.size()])
 	var result := await client.say(SAY_ACTOR, "Good evening")
 	if not result.has("receipt"):
 		_fail("Say was refused: %s" % result)
@@ -87,10 +101,28 @@ func _run() -> void:
 	var converged: bool = await _converge_after_advance()
 	if not converged:
 		return
+	if not await _perceived_in(scope):
+		return
 	client.disconnect_world()
 	if not await _refused_exchange_is_final(scope):
 		return
 	quit(0)
+
+
+## Waits for at least one perception (the limit timer bounds it) and checks every one is of the
+## scope's space with a description. False after a failure was reported.
+func _perceived_in(scope: Variant) -> bool:
+	while _perceptions.is_empty():
+		await process_frame
+	for perception in _perceptions:
+		if (
+			perception.spaceId != scope.spaceId
+			or str(perception.description).strip_edges().is_empty()
+		):
+			_fail("a perception is not of %s or has no description" % scope.spaceId)
+			return false
+	print("perceived %d: %s" % [_perceptions.size(), _perceptions[0].description])
+	return true
 
 
 ## A token the world refuses (401) is exchanged once more with a fresh token; the second 401 is
