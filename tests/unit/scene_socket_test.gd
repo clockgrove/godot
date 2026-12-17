@@ -114,6 +114,7 @@ func _initialize() -> void:
 		"the socket is renewed 5 s before the token's authentication expires": _test_renewal,
 		"disconnect/authentication_expired renews at once": _test_authentication_expired,
 		"a cue expiring later within sentAt's millisecond is a cue": _test_sub_millisecond_cue,
+		"weather may carry the environment and nothing unknown": _test_weather_environment,
 	}
 	for title: String in tests:
 		if only.is_empty() or only.has(title):
@@ -326,6 +327,50 @@ func _test_sub_millisecond_cue() -> void:
 	frame.payload.expiresAt = frame.sentAt
 	message = Decoder.decode_frame(JSON.stringify(frame), SCOPE)
 	_expect(message.kind == "broken", "a cue that expires at sentAt is a broken stream")
+
+
+func _test_weather_environment() -> void:
+	var weather := {
+		"rainIntensity": 2500,
+		"environment":
+		{
+			"phase": "night",
+			"lightBand": "dark",
+			"temperatureBand": "cool",
+			"dayLengthMs": "86400000",
+			"timeOfDayMs": "79200000",
+		},
+	}
+	var frame := SCOPE.duplicate()
+	(
+		frame
+		. merge(
+			{
+				"protocolVersion": 1,
+				"messageId": "5d0f3f3e-6a55-4c1e-9d43-2f6f0b7c9a10",
+				"sentAt": "2026-12-02T09:20:45.918Z",
+				"lane": "projection",
+				"type": "patch",
+				"projectionRevision": "8",
+				"payload":
+				{
+					"fromRevision": "7",
+					"toRevision": "8",
+					"operations": [{"op": "set_weather", "weather": weather}],
+					"sourceEventIds": [],
+					"audienceHash": "audience",
+				},
+			}
+		)
+	)
+	var message := Decoder.decode_frame(JSON.stringify(frame), SCOPE)
+	_expect(message.kind == "patch", "weather with an environment decoded, not %s" % message)
+	weather.erase("environment")
+	message = Decoder.decode_frame(JSON.stringify(frame), SCOPE)
+	_expect(message.kind == "patch", "weather without an environment decoded, not %s" % message)
+	weather.wind = 3
+	message = Decoder.decode_frame(JSON.stringify(frame), SCOPE)
+	_expect(message.kind == "broken", "an unknown weather field is a broken stream")
 
 
 # --- Helpers ----------------------------------------------------------------------------------

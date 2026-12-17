@@ -111,10 +111,8 @@ static func apply_patch(projection: Dictionary, patch: Dictionary) -> Dictionary
 				_upsert(next.frames, "frameId", value)
 			"remove_frame":
 				_remove(next.frames, "frameId", value)
-			"set_clock":
-				next.simulationTime = value
-			"set_weather":
-				next.weather = value
+			"set_clock", "set_weather", "set_feed_cursor", "set_compatibility", "set_pack":
+				next[field] = value
 			"upsert_space":
 				_upsert(next.hierarchy, "spaceId", value)
 			"remove_space":
@@ -123,14 +121,8 @@ static func apply_patch(projection: Dictionary, patch: Dictionary) -> Dictionary
 				_upsert(next.interactions, "entityId", value)
 			"remove_interaction":
 				_remove(next.interactions, "entityId", value)
-			"set_feed_cursor":
-				next.feedCursor = value
-			"set_compatibility":
-				next.compatibility = value
 			"set_private_cognition":
 				next.privateCognition = value
-			"set_pack":
-				next.pack = value
 			"set_routes", "set_movements", "set_activities":
 				_set_list(next, field, value)
 			"set_surfaces":
@@ -409,50 +401,40 @@ func _operation(operation: Variant, path: String) -> bool:
 	if not _object(operation, path, ["op", field], []):
 		return false
 	var value: Variant = operation[field]
-	var at := path + "." + field
-	match operation.op:
-		"upsert_entity":
-			return _entity(value, at)
-		"upsert_frame":
-			return _spatial_frame(value, at)
-		"upsert_space":
-			return _space(value, at)
-		"upsert_interaction":
-			return _interaction(value, at)
-		"remove_entity", "remove_frame", "remove_space", "remove_interaction":
-			return _id(value, at)
-		"set_clock":
-			return _decimal(value, at)
-		"set_weather":
-			return _weather(value, at)
-		"set_feed_cursor":
-			return _string(value, at)
-		"set_compatibility":
-			return _compatibility(value, at)
-		"set_private_cognition":
-			return _list(value, at, _cognition)
-		"set_pack":
-			return _pack(value, at)
-		"set_routes":
-			return _list(value, at, _route)
-		"set_movements":
-			return _list(value, at, _movement)
-		"set_activities":
-			return _list(value, at, _activity)
-		"set_surfaces":
-			return value == null or _surfaces_shape(value, at)
-	return false
+	if operation.op.begins_with("remove_"):
+		return _id(value, path + "." + field)
+	if operation.op == "set_surfaces" and value == null:
+		return true
+	var checks := {
+		"upsert_entity": _entity,
+		"upsert_frame": _spatial_frame,
+		"upsert_space": _space,
+		"upsert_interaction": _interaction,
+		"set_clock": _decimal,
+		"set_weather": _weather,
+		"set_feed_cursor": _string,
+		"set_compatibility": _compatibility,
+		"set_private_cognition": _list.bind(_cognition),
+		"set_pack": _pack,
+		"set_routes": _list.bind(_route),
+		"set_movements": _list.bind(_movement),
+		"set_activities": _list.bind(_activity),
+		"set_surfaces": _surfaces_shape,
+	}
+	return checks[operation.op].call(value, path + "." + field)
 
 
 func _cue(envelope: Dictionary, payload: Variant) -> Dictionary:
 	var keys := ["kind", "objectId", "reference", "expiresAt", "dedupeKey"]
 	if not (
-		_object(payload, "payload", keys, [])
+		_object(payload, "payload", keys, ["pose", "sourceEventId"])
 		and _one_of(payload.kind, "payload.kind", CUE_KINDS)
 		and _id(payload.objectId, "payload.objectId")
 		and _string(payload.reference, "payload.reference")
 		and _timestamp_value(payload.expiresAt, "payload.expiresAt")
 		and _string(payload.dedupeKey, "payload.dedupeKey")
+		and _optional(payload, "pose", "payload", _pose)
+		and _optional(payload, "sourceEventId", "payload", _id)
 	):
 		return {}
 	# Validity compares the exact timestamps (to the nanosecond); the lifetime is their difference
@@ -502,22 +484,13 @@ func _projection(p: Variant, path: String) -> bool:
 		and _list(p.frames, path + ".frames", _spatial_frame)
 		and _list(p.entities, path + ".entities", _entity)
 		and _list(p.interactions, path + ".interactions", _interaction)
+		and _optional(p, "privateCognition", path, _list.bind(_cognition))
+		and _optional(p, "pack", path, _pack)
+		and _optional(p, "routes", path, _list.bind(_route))
+		and _optional(p, "movements", path, _list.bind(_movement))
+		and _optional(p, "activities", path, _list.bind(_activity))
+		and _optional(p, "surfaces", path, _surfaces_shape)
 	):
-		return false
-	if (
-		p.has("privateCognition")
-		and not _list(p.privateCognition, path + ".privateCognition", _cognition)
-	):
-		return false
-	if p.has("pack") and not _pack(p.pack, path + ".pack"):
-		return false
-	if p.has("routes") and not _list(p.routes, path + ".routes", _route):
-		return false
-	if p.has("movements") and not _list(p.movements, path + ".movements", _movement):
-		return false
-	if p.has("activities") and not _list(p.activities, path + ".activities", _activity):
-		return false
-	if p.has("surfaces") and not _surfaces_shape(p.surfaces, path + ".surfaces"):
 		return false
 	return _consistent(p, path)
 
@@ -555,6 +528,13 @@ func _consistent(p: Dictionary, path: String) -> bool:
 	for field in ["movements", "activities"]:
 		if p.has(field) and not _refer(p[field], "objectId", entities, path + "." + field, true):
 			return false
+	for movement: Dictionary in p.get("movements", []):
+		var pose: Dictionary = entities[movement.objectId].pose
+		var points: Array = movement.waypoints + [movement.destination]
+		if not _in_frame(frames, pose.frameId, pose.frameVersion, points):
+			return _no(path + ".movements", "a point does not fit the mover's frame")
+		if movement.destination != movement.waypoints.back():
+			return _no(path + ".movements", "destination is not the last waypoint")
 	if p.has("routes"):
 		for route: Dictionary in p.routes:
 			if not _in_frame(frames, route.frameId, route.frameVersion, [route.from, route.to]):
@@ -629,17 +609,32 @@ func _version(value: Variant, path: String, allowed: Array) -> bool:
 
 func _weather(value: Variant, path: String) -> bool:
 	return (
-		_object(value, path, ["rainIntensity"], [])
+		_object(value, path, ["rainIntensity"], ["environment"])
 		and _integer(value.rainIntensity, path + ".rainIntensity", 0, 10000)
+		and _optional(value, "environment", path, _environment)
+	)
+
+
+func _environment(value: Variant, path: String) -> bool:
+	var keys := ["phase", "lightBand", "temperatureBand", "dayLengthMs", "timeOfDayMs"]
+	return (
+		_object(value, path, keys, [])
+		and _id(value.phase, path + ".phase")
+		and _id(value.lightBand, path + ".lightBand")
+		and _id(value.temperatureBand, path + ".temperatureBand")
+		and _positive(value.dayLengthMs, path + ".dayLengthMs")
+		and _decimal(value.timeOfDayMs, path + ".timeOfDayMs")
+		and (Revision.compare(value.timeOfDayMs, value.dayLengthMs) < 0 or _no(path, "is past day"))
 	)
 
 
 func _space(value: Variant, path: String) -> bool:
-	if not _object(value, path, ["spaceId", "label"], ["parentSpaceId"]):
-		return false
-	if value.has("parentSpaceId") and not _id(value.parentSpaceId, path + ".parentSpaceId"):
-		return false
-	return _id(value.spaceId, path + ".spaceId") and _string(value.label, path + ".label")
+	return (
+		_object(value, path, ["spaceId", "label"], ["parentSpaceId"])
+		and _optional(value, "parentSpaceId", path, _id)
+		and _id(value.spaceId, path + ".spaceId")
+		and _string(value.label, path + ".label")
+	)
 
 
 func _spatial_frame(value: Variant, path: String) -> bool:
@@ -700,7 +695,7 @@ func _axis(value: Variant, path: String) -> bool:
 
 
 func _entity(value: Variant, path: String) -> bool:
-	if not _object(value, path, ["objectId", "archetypeId", "pose", "presentation"], []):
+	if not _object(value, path, ["objectId", "archetypeId", "pose", "presentation"], ["physics"]):
 		return false
 	var presentation: Variant = value.presentation
 	return (
@@ -710,7 +705,22 @@ func _entity(value: Variant, path: String) -> bool:
 		and _object(presentation, path + ".presentation", ["kind", "label"], [])
 		and _one_of(presentation.kind, path + ".presentation.kind", ["placeholder"])
 		and _string(presentation.label, path + ".presentation.label")
+		and _optional(value, "physics", path, _physics)
 	)
+
+
+func _physics(value: Variant, path: String) -> bool:
+	if not (
+		_object(value, path, ["movable", "mass", "material", "shape", "breakable"], [])
+		and _integer(value.mass, path + ".mass", 1, MAX_SAFE_INTEGER)
+		and _id(value.material, path + ".material")
+		and _one_of(value.shape, path + ".shape", ["box", "sphere", "capsule"])
+		and (value.movable is bool and value.breakable is bool or _no(path, "has a non-bool"))
+	):
+		return false
+	# The limit counts UTF-16 code units; a String's length counts code points.
+	var units: int = value.material.to_utf16_buffer().size() / 2
+	return units <= 512 or _no(path + ".material", "is longer than 512 UTF-16 code units")
 
 
 func _pose(value: Variant, path: String) -> bool:
@@ -779,16 +789,21 @@ func _route(value: Variant, path: String) -> bool:
 
 
 func _movement(value: Variant, path: String) -> bool:
+	var keys := ["objectId", "status", "startedAt", "waypoints", "destination", "unitsPerSecond"]
 	if not (
-		_object(value, path, ["objectId", "status", "startedAt"], ["endedAt"])
+		_object(value, path, keys, ["endedAt"])
 		and _id(value.objectId, path + ".objectId")
 		and _one_of(value.status, path + ".status", ["active", "completed", "interrupted"])
 		and _decimal(value.startedAt, path + ".startedAt")
+		and _list(value.waypoints, path + ".waypoints", _list.bind(_signed_decimal))
+		and _list(value.destination, path + ".destination", _signed_decimal)
+		and _positive(value.unitsPerSecond, path + ".unitsPerSecond")
+		and (value.waypoints.size() in range(1, 67) or _no(path, "needs 1 to 66 waypoints"))
 	):
 		return false
 	if value.has("endedAt") != (value.status != "active"):
 		return _no(path + ".endedAt", "is present exactly when the movement is not active")
-	return not value.has("endedAt") or _decimal(value.endedAt, path + ".endedAt")
+	return _optional(value, "endedAt", path, _decimal)
 
 
 func _activity(value: Variant, path: String) -> bool:
@@ -920,6 +935,14 @@ func _decimal(value: Variant, path: String) -> bool:
 
 func _signed_decimal(value: Variant, path: String) -> bool:
 	return value is String and _signed.search(value) != null or _no(path, "is not a signed decimal")
+
+
+func _positive(value: Variant, path: String) -> bool:
+	return _decimal(value, path) and (value != "0" or _no(path, "is not positive"))
+
+
+func _optional(holder: Dictionary, key: String, path: String, check: Callable) -> bool:
+	return not holder.has(key) or check.call(holder[key], path + "." + key)
 
 
 func _coordinates(value: Variant, path: String, dimensions: int) -> bool:
