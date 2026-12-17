@@ -180,6 +180,27 @@ func influence(object_id: String, resource_kind: String, expected_revision: Stri
 	return await _commands.influence(object_id, resource_kind, expected_revision)
 
 
+## Settles movable [param object_id] at [param pose] in its space
+## ([code]object.move_within_space[/code]), against the partition revision the caller saw and the
+## partition's routing and authority epochs.
+## Needs the [code]runtime:world-move-object[/code] grant, and the target must be movable;
+## [method ClockgroveTypes.to_pose] builds the pose. The projected pose stays authoritative: the
+## object moves when the scene says so. Answers [code]{"receipt": {...}}[/code] with the committed
+## world command result, or [code]{"refused": code, "reason": why}[/code] (plus
+## [code]"unauthorized": true[/code] on a 401).
+func move_object(
+	object_id: String,
+	pose: Dictionary,
+	expected_revision: String,
+	routing_epoch := "0",
+	authority_epoch := "0",
+) -> Dictionary:
+	assert(_commands != null, "connect_world first")
+	return await _commands.move_object(
+		object_id, pose, expected_revision, routing_epoch, authority_epoch
+	)
+
+
 func _exit_tree() -> void:
 	disconnect_world()
 
