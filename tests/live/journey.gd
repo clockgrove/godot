@@ -7,7 +7,10 @@
 ## the file at CLOCKGROVE_ADVANCED_FILE. It passes when the client converges to that revision
 ## through at least one patch while staying `ready`, and the perception feed (collected from the
 ## start; the advanced day is the scripted event) has delivered at least one perception, every one
-## of the scope's space with a description. Last, a second client whose credentials give a token
+## of the scope's space with a description. A ClockgroveNarrator on the client, with speech on and
+## its settings in a journey-only file under user:// (removed at the end), must then caption the
+## first perception (its description, a direction possibly appended), announce it to screen readers
+## and request speech of that announcement. Last, a second client whose credentials give a token
 ## the world refuses must ask for a fresh token once and end `authorization_lost`. Reads the
 ## world from CLOCKGROVE_ORIGIN, CLOCKGROVE_SCOPE (JSON) and CLOCKGROVE_CREDENTIAL (the player's),
 ## and never prints the credential. Exits 0 when every check passed.
@@ -37,12 +40,17 @@ const EXPECTED_ENTITIES: Array[String] = [
 const SAY_ACTOR := "fixture.keeper"
 const INFLUENCE_OBJECT := "fixture.water-bowl"
 const LIMIT_SECONDS := 180.0
+const NARRATOR_SETTINGS := "user://clockgrove_live_journey_accessibility.cfg"
 
 ## Every status_changed emission after the marker, as [status, revision] pairs.
 var _emissions: Array[Array] = []
 ## Every perception the client received, in order.
 var _perceptions: Array[Dictionary] = []
 var _client: Client
+## Every caption, announcement and speech request of the narrator, in order.
+var _captions: Array[String] = []
+var _announcements: Array[String] = []
+var _speech_requests: Array[String] = []
 
 
 func _initialize() -> void:
@@ -61,6 +69,14 @@ func _run() -> void:
 		await process_frame
 		return credential
 	client.perceived.connect(func(perception: Dictionary) -> void: _perceptions.append(perception))
+	var narrator := ClockgroveNarrator.new()
+	narrator.settings_path = NARRATOR_SETTINGS
+	narrator.client = client
+	narrator.speech_enabled = true
+	narrator.captioned.connect(func(text: String) -> void: _captions.append(text))
+	narrator.announced.connect(func(text: String) -> void: _announcements.append(text))
+	narrator.speech_requested.connect(func(text: String) -> void: _speech_requests.append(text))
+	root.add_child(narrator)
 	client.connect_world(OS.get_environment("CLOCKGROVE_ORIGIN"), scope, credentials)
 	while client.status != "ready":
 		await client.status_changed
@@ -103,9 +119,11 @@ func _run() -> void:
 		return
 	if not await _perceived_in(scope):
 		return
+	await _narrated(_perceptions[0])
 	client.disconnect_world()
 	if not await _refused_exchange_is_final(scope):
 		return
+	_remove_narrator_settings()
 	quit(0)
 
 
@@ -123,6 +141,36 @@ func _perceived_in(scope: Variant) -> bool:
 			return false
 	print("perceived %d: %s" % [_perceptions.size(), _perceptions[0].description])
 	return true
+
+
+## Waits (the limit timer bounds it; the rate limit may hold the announcement back) until the
+## narrator captioned [param perception], announced it and requested speech of that announcement.
+func _narrated(perception: Dictionary) -> void:
+	# A direction appended to the caption replaces the description's final punctuation.
+	var description := str(perception.description).strip_edges().rstrip(".!?")
+	while true:
+		var captioned := _captions.any(
+			func(text: String) -> bool: return text.begins_with(description)
+		)
+		var announcement := ""
+		for text in _announcements:
+			if description in text and text in _speech_requests:
+				announcement = text
+				break
+		if captioned and not announcement.is_empty():
+			break
+		await process_frame
+	print(
+		(
+			"narrated: %d captions, %d announcements, %d speech requests"
+			% [_captions.size(), _announcements.size(), _speech_requests.size()]
+		)
+	)
+
+
+func _remove_narrator_settings() -> void:
+	if FileAccess.file_exists(NARRATOR_SETTINGS):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(NARRATOR_SETTINGS))
 
 
 ## A token the world refuses (401) is exchanged once more with a fresh token; the second 401 is
@@ -206,4 +254,5 @@ func _on_status_changed(status: String, _scene: Dictionary) -> void:
 
 func _fail(why: String) -> void:
 	printerr("live journey failed: ", why)
+	_remove_narrator_settings()
 	quit(1)
