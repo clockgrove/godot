@@ -135,7 +135,7 @@ func _observer(value: Variant, path: String, d: Object) -> bool:
 
 func _influence_receipt(value: Variant, status: int) -> bool:
 	var d := Decoder.new()
-	var common := ["intentId", "commandId", "objectId", "attribution", "status"]
+	var common := ["intentId", "commandId", "objectId", "attribution", "audience", "status"]
 	if not value is Dictionary:
 		return false
 	var committed: bool = value.get("status") == "committed"
@@ -159,6 +159,9 @@ func _influence_receipt(value: Variant, status: int) -> bool:
 		and d._id(value.commandId, "commandId")
 		and d._id(value.objectId, "objectId")
 		and _attribution(d, value.attribution)
+		and d._object(value.audience, "audience", ["kind", "objectId"], [])
+		and value.audience.kind == "influence"
+		and d._id(value.audience.objectId, "audience.objectId")
 	)
 
 
