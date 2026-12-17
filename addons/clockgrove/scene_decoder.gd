@@ -609,7 +609,7 @@ func _version(value: Variant, path: String, allowed: Array) -> bool:
 
 func _weather(value: Variant, path: String) -> bool:
 	return (
-		_object(value, path, ["rainIntensity"], [])
+		_object(value, path, ["rainIntensity"], ["environment"])
 		and _integer(value.rainIntensity, path + ".rainIntensity", 0, 10000)
 		and _optional(value, "environment", path, _environment)
 	)
