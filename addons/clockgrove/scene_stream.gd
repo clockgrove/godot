@@ -11,6 +11,11 @@
 ## `authorization_lost`, `lost` or `abandoned`), and the socket calls `socket_opened`,
 ## `socket_text`, `socket_binary` and `socket_closed` back on this stream (an error before or after
 ## opening is a close).
+##
+## Perceptions and space descriptions, as the protocol's "Perceptions and space descriptions" and
+## "Client controls" sections state them, pass beside the projection: they never touch its
+## revision, the ledger or `ack`. Each accepted perception is acknowledged with `perception_ack`,
+## and the first `resume` on each new socket resumes the feed after the last one accepted.
 extends RefCounted
 
 ## Reported each time the status changes, with each newly committed projection, and with each
@@ -19,6 +24,13 @@ signal changed(status: String, scene: Dictionary)
 ## A transient cue, at most once per dedupe key while that key counts: for the shown cue's lifetime
 ## (`expiresAt` minus the envelope's `sentAt`) from its arrival, on the client's own clock.
 signal cue(cue: Dictionary)
+## A perception of the connection's persona or view, as on the wire. It is acknowledged after the
+## signal returns.
+signal perception(perception: Dictionary)
+## The server could not replay every perception since the last one accepted.
+signal perception_gap
+## The anchor's description, the answer to `describe_space()`, as on the wire.
+signal space_description(description: Dictionary)
 
 enum { UNCHANGED, COMMITTED, BROKEN }
 
@@ -70,6 +82,7 @@ var _request_timer := -1
 var _delivery_timer := -1
 var _renew_timer := -1
 var _cue_keys := {}  # each shown cue's dedupe key, and when it stops counting
+var _perception_cursor := ""  # the last perception accepted; "" for none
 
 
 func _init(scope: Dictionary, opener: Callable, transport: Object) -> void:
@@ -98,6 +111,15 @@ func stop() -> void:
 	_stopped = true
 	_retire()
 	_cue_keys.clear()
+	_perception_cursor = ""
+
+
+## Asks for the anchor's `space_description`. Answers whether a socket was open to send it on.
+func describe_space() -> bool:
+	if not _socket_open:
+		return false
+	_send({"protocolVersion": PROTOCOL_VERSION, "type": "describe_space"})
+	return true
 
 
 # --- Socket events ----------------------------------------------------------------------------
@@ -107,6 +129,7 @@ func socket_opened(socket: Object, selected_protocol: String) -> void:
 	if socket != _socket or _final:
 		return
 	if selected_protocol != SCENE_SUBPROTOCOL:
+		_perception_cursor = ""
 		_finish("unavailable")
 		return
 	_socket_open = true
@@ -132,6 +155,7 @@ func socket_text(socket: Object, text: String) -> void:
 		"compatibility":
 			if message.older:
 				_older_server = true
+				_perception_cursor = ""
 				_discard_scene()
 				_audience_hash = ""
 				_reconnect()
@@ -143,6 +167,12 @@ func socket_text(socket: Object, text: String) -> void:
 			_on_disconnect(message.reason)
 		"cue":
 			_on_cue(message.cue, message.lifetime_ms)
+		"perception":
+			_on_perception(socket, message.perception)
+		"perception_gap":
+			perception_gap.emit()
+		"space_description":
+			space_description.emit(message.description)
 		"snapshot", "patch":
 			_on_projection(message)
 
@@ -177,6 +207,9 @@ func _on_disconnect(reason: String) -> void:
 	match reason:
 		"unauthorized":
 			_finish("authorization_lost")
+		"unsupported_protocol":
+			_perception_cursor = ""
+			_finish("unavailable")
 		"stale_authority_epoch":
 			_reconnect()
 		"authentication_expired":
@@ -197,6 +230,17 @@ func _on_cue(payload: Dictionary, lifetime_ms: int) -> void:
 		return
 	_cue_keys[payload.dedupeKey] = now + lifetime_ms
 	cue.emit(payload)
+
+
+## Emits a perception, then, unless the listener retired this socket, acknowledges it and keeps
+## its cursor for the next socket's first `resume`.
+func _on_perception(socket: Object, record: Dictionary) -> void:
+	var cursor: String = record.cursor
+	perception.emit(record)
+	if socket != _socket or _final or _stopped or not _socket_open:
+		return
+	_send({"protocolVersion": PROTOCOL_VERSION, "type": "perception_ack", "cursor": cursor})
+	_perception_cursor = cursor
 
 
 # --- Projection messages ----------------------------------------------------------------------
@@ -238,6 +282,7 @@ func _new_audience(message: Dictionary) -> void:
 	var had_scene := not scene.is_empty()
 	_discard_scene()
 	_acknowledged = ""
+	_perception_cursor = ""  # the feed belongs to the old audience
 	_needed = ""
 	_outstanding = ""
 	_cancel(_request_timer)
@@ -386,13 +431,14 @@ func _send_resume() -> void:
 		_outstanding = "snapshot"
 	elif _outstanding != "snapshot":
 		last = scene.revision
-	_send(
-		{
-			"protocolVersion": PROTOCOL_VERSION,
-			"type": "resume",
-			"lastAppliedRevision": last,
-		}
-	)
+	var resume := {
+		"protocolVersion": PROTOCOL_VERSION,
+		"type": "resume",
+		"lastAppliedRevision": last,
+	}
+	if _connection_version == 1 and not _perception_cursor.is_empty():
+		resume.lastPerceptionCursor = _perception_cursor
+	_send(resume)
 
 
 func _request_snapshot() -> void:
@@ -535,6 +581,8 @@ func _discard_scene() -> void:
 func _finish(final_status: String) -> void:
 	_retire()
 	_final = true
+	if final_status != "unavailable":
+		_perception_cursor = ""  # lost authority or an incompatible server
 	_discard_scene()
 	_audience_hash = ""
 	_cue_keys.clear()

@@ -9,6 +9,7 @@
 extends RefCounted
 
 const Revision := preload("revision.gd")
+const ControlDecoder := preload("control_decoder.gd")
 
 const SCOPE_KEYS: Array[String] = ["tenantId", "worldId", "timelineId", "spaceId"]
 const MAX_SAFE_INTEGER := 9007199254740991
@@ -35,20 +36,6 @@ const OPERATION_FIELDS := {
 	"set_activities": "activities",
 	"set_surfaces": "surfaces",
 }
-const RECOVERY_REASONS: Array[String] = [
-	"snapshot_required",
-	"revision_unavailable",
-	"backpressure",
-	"runtime_restarted",
-]
-const DISCONNECT_REASONS: Array[String] = [
-	"malformed_control",
-	"unsupported_protocol",
-	"unauthorized",
-	"stale_authority_epoch",
-	"authentication_expired",
-	"internal_error",
-]
 ## The snapshot lists a world sends absent rather than empty.
 const OPTIONAL_LISTS: Array[String] = ["routes", "movements", "activities"]
 const UNIT_NAMES: Array[String] = [
@@ -79,8 +66,11 @@ var error := ""
 
 
 ## Decodes one server text frame received on a socket for `scope`. Answers a Dictionary whose
-## `kind` is `snapshot`, `patch`, `cue`, `recovery`, `disconnect`, `compatibility` (with `code` and
-## `older`, true for an older server's version) or `broken` (with `error`).
+## `kind` is `snapshot`, `patch`, `cue`, `recovery` or `disconnect` (with `reason`), `perception`
+## (with `perception`, the control as on the wire, `simulationTime` a decimal string),
+## `perception_gap`, `space_description` (with `description`, the control as on the wire),
+## `compatibility` (with `code` and `older`, true for an older server's version) or `broken` (with
+## `error`).
 static func decode_frame(text: String, scope: Dictionary) -> Dictionary:
 	var value: Variant = JSON.parse_string(text)
 	if not value is Dictionary:
@@ -292,7 +282,7 @@ static func _is_integer_equal(value: Variant, allowed: Array) -> bool:
 
 func _frame(value: Dictionary, scope: Dictionary) -> Dictionary:
 	if not value.has("lane"):
-		return _control(value)
+		return ControlDecoder.new(self).decode(value)
 	var required := (
 		SCOPE_KEYS + ["protocolVersion", "messageId", "lane", "type", "sentAt", "payload"]
 	)
@@ -324,21 +314,6 @@ func _frame(value: Dictionary, scope: Dictionary) -> Dictionary:
 			return _cue(value, payload)
 	# The operator lane reaches only a socket that asked for it, and this client never does.
 	return _fail("envelope", "lane %s with type %s is not accepted" % [value.lane, value.type])
-
-
-func _control(value: Dictionary) -> Dictionary:
-	if not _object(value, "control", ["protocolVersion", "type", "reason"], []):
-		return {}
-	match value.type:
-		"recovery":
-			if RECOVERY_REASONS.has(value.reason):
-				return {"kind": "recovery", "reason": value.reason}
-		"disconnect":
-			if DISCONNECT_REASONS.has(value.reason):
-				return {"kind": "disconnect", "reason": value.reason}
-		_:
-			return _fail("control.type", "unknown control type")
-	return _fail("control.reason", "unknown reason")
 
 
 func _snapshot(envelope: Dictionary, payload: Variant) -> Dictionary:
