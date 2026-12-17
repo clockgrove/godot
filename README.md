@@ -136,7 +136,7 @@ const LIGHT := {"night": 0.05, "dusk": 0.4, "day": 1.0}
 @onready var rain: GPUParticles3D = $Rain
 
 
-func _on_environment(environment: ClockgroveTypes.Environment) -> void:
+func _on_environment(environment: ClockgroveTypes.Weather) -> void:
 	sun.light_energy = LIGHT.get(environment.light_band, 1.0)
 	rain.emitting = environment.rain_intensity > 0
 	rain.amount_ratio = environment.rain_intensity / 10000.0

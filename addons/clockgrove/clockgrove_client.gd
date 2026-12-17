@@ -28,11 +28,27 @@ signal status_changed(status: String, scene: Dictionary)
 signal cue_received(cue: Dictionary)
 ## A command was answered 401: the token is invalid or expired. Get a fresh one from the sign-in.
 signal unauthorized
+## An entity's physical properties were added, changed or removed in a newly committed projection
+## (each one present in the first projection after none counts as added). [param physics] is null
+## when the entity or its physics is gone. Emitted after [signal status_changed].
+signal physics_changed(object_id: String, physics: Types.Physics)
+## The weather or the environment differs in a newly committed projection, or this is the first
+## projection after none. Never emitted when the scene is discarded. Emitted after
+## [signal status_changed].
+signal environment_changed(environment: Types.Weather)
+## An entity's movement was added, changed or removed in a newly committed projection (each one
+## present in the first projection after none counts as added). [param movement] is null when it
+## is gone. Emitted after [signal status_changed].
+signal movement_changed(object_id: String, movement: Types.Movement)
+## A cue that carries a pose, with its position in the committed frame it names (when that frame
+## and version are committed). Emitted right after its [signal cue_received].
+signal cue_positioned(cue: Types.Cue)
 
 const SceneStream := preload("scene_stream.gd")
 const WorldCommands := preload("world_commands.gd")
 const GodotTransport := preload("godot_transport.gd")
 const SceneSocket := preload("scene_socket.gd")
+const Types := preload("scene_types.gd")
 
 ## The transport the client uses. Left null, [method connect_world] makes one that uses
 ## WebSocketPeer, HTTPRequest and Timer nodes. A test may set its own before connecting.
@@ -63,6 +79,11 @@ var revision: String:
 var _stream: SceneStream
 var _scene_socket: SceneSocket
 var _commands: WorldCommands
+# The fields of the last committed projection the change signals compared; "" and empty for none.
+var _seen_revision := ""
+var _seen_physics := {}
+var _seen_movements := {}
+var _seen_environment: Types.Weather
 
 
 ## Connects to a world: [param origin] is its HTTP origin (for example
@@ -87,8 +108,8 @@ func connect_world(origin: String, scope: Dictionary, credentials: Callable) -> 
 		_scene_socket = SceneSocket.new(origin, scope.duplicate(), credentials, transport)
 		opener = _scene_socket.open
 	_stream = SceneStream.new(scope.duplicate(), opener, transport)
-	_stream.changed.connect(status_changed.emit)
-	_stream.cue.connect(cue_received.emit)
+	_stream.changed.connect(_on_stream_changed)
+	_stream.cue.connect(_on_stream_cue)
 	_commands = WorldCommands.new(origin, scope.duplicate(), credentials, transport)
 	_commands.unauthorized.connect(unauthorized.emit)
 	_stream.start()
@@ -106,6 +127,40 @@ func disconnect_world() -> void:
 		_stream.stop()
 	_stream = null
 	_commands = null
+	_forget_fields()
+
+
+## [param object_id]'s physical properties in the committed projection; null when the entity is
+## not projected or the world has no physics.
+func physics(object_id: String) -> Types.Physics:
+	var entity := _entity(scene, object_id)
+	if not entity.has("physics"):
+		return null
+	return Types.physics_from(entity.physics)
+
+
+## The committed projection's weather and environment; null when there is no projection.
+func environment() -> Types.Weather:
+	var committed := scene
+	if committed.is_empty():
+		return null
+	return Types.environment_from(committed.weather)
+
+
+## [param object_id]'s movement in the committed projection, in metres; null when it has none.
+func movement(object_id: String) -> Types.Movement:
+	var committed := scene
+	for value: Dictionary in committed.get("movements", []):
+		if value.objectId == object_id:
+			return _movement_in(committed, value)
+	return null
+
+
+## The committed frame [param frame_id], as the scene protocol's "Frames and poses" section
+## describes it; empty when it is not projected. [method ClockgroveTypes.to_position] and
+## [method ClockgroveTypes.to_pose] convert between its coordinates and metres.
+func frame(frame_id: String) -> Dictionary:
+	return _frame_in(scene, frame_id)
 
 
 ## Makes [param actor_id] speak its scripted public line. Answers
@@ -127,3 +182,74 @@ func influence(object_id: String, resource_kind: String, expected_revision: Stri
 
 func _exit_tree() -> void:
 	disconnect_world()
+
+
+func _on_stream_changed(new_status: String, new_scene: Dictionary) -> void:
+	status_changed.emit(new_status, new_scene)
+	if new_scene.is_empty():
+		_forget_fields()
+		return
+	if new_scene.revision == _seen_revision:
+		return
+	_seen_revision = new_scene.revision
+	var physics_now := {}
+	for entity: Dictionary in new_scene.entities:
+		if entity.has("physics"):
+			physics_now[entity.objectId] = Types.physics_from(entity.physics)
+	var movements_now := {}
+	for value: Dictionary in new_scene.get("movements", []):
+		movements_now[value.objectId] = _movement_in(new_scene, value)
+	var environment_now := Types.environment_from(new_scene.weather)
+	var physics_before := _seen_physics
+	var movements_before := _seen_movements
+	var environment_before := _seen_environment
+	_seen_physics = physics_now
+	_seen_movements = movements_now
+	_seen_environment = environment_now
+	_emit_differences(physics_changed, physics_before, physics_now)
+	if not environment_now.equals(environment_before):
+		environment_changed.emit(environment_now)
+	_emit_differences(movement_changed, movements_before, movements_now)
+
+
+func _on_stream_cue(cue: Dictionary) -> void:
+	cue_received.emit(cue)
+	if cue.has("pose"):
+		cue_positioned.emit(Types.cue_from(cue, frame(cue.pose.frameId)))
+
+
+# Emits `report` with each object whose value was removed (null), added or changed.
+func _emit_differences(report: Signal, before: Dictionary, now: Dictionary) -> void:
+	for object_id: String in before:
+		if not now.has(object_id):
+			report.emit(object_id, null)
+	for object_id: String in now:
+		if not now[object_id].equals(before.get(object_id)):
+			report.emit(object_id, now[object_id])
+
+
+func _forget_fields() -> void:
+	_seen_revision = ""
+	_seen_physics = {}
+	_seen_movements = {}
+	_seen_environment = null
+
+
+static func _entity(projection: Dictionary, object_id: String) -> Dictionary:
+	for entity: Dictionary in projection.get("entities", []):
+		if entity.objectId == object_id:
+			return entity
+	return {}
+
+
+static func _frame_in(projection: Dictionary, frame_id: String) -> Dictionary:
+	for value: Dictionary in projection.get("frames", []):
+		if value.frameId == frame_id:
+			return value
+	return {}
+
+
+# A movement's points are in its mover's pose frame.
+static func _movement_in(projection: Dictionary, value: Dictionary) -> Types.Movement:
+	var pose: Dictionary = _entity(projection, value.objectId).pose
+	return Types.movement_from(value, _frame_in(projection, pose.frameId))
