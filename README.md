@@ -12,6 +12,7 @@ This add-on is the Godot side of that connection. It keeps the world's current s
 - **The committed scene.** The client applies the world's snapshots and patches in revision order, buffers patches that arrive out of order, asks for what it missed, and only ever shows you a complete scene. `client.scene` is that scene as a Dictionary; `client.revision` is its revision.
 - **One status signal.** `status_changed(status, scene)` reports `connecting`, `ready` and `recovering`, and the final statuses `unavailable`, `authorization_lost` and a compatibility code such as `unsupported_protocol_version`. A dropped connection reconnects on its own with backoff and keeps the last scene on screen meanwhile.
 - **Commands.** `say(actor_id, text)` and `influence(object_id, resource_kind, expected_revision)` send the protocol's exact HTTP requests and return the world's receipt or its refusal code.
+- **Physics, day and night, routes and cues.** `physics_changed(object_id, physics)`, `environment_changed(environment)`, `movement_changed(object_id, movement)` and `cue_positioned(cue)` hand you typed `ClockgroveTypes` values in metres, with `physics(object_id)`, `environment()`, `movement(object_id)` and `frame(frame_id)` to read them back. `move_object(object_id, pose, expected_revision)` sends where a movable object came to rest. See [Bodies, light, walks and sounds](#bodies-light-walks-and-sounds).
 - **Tokens you control, tickets on the socket.** The client never keeps a token. For each connect and reconnect it calls your function and exchanges the token for a short-lived connection ticket (`POST /v1/connection-tickets`), then opens the scene socket with only that ticket; the token never goes in the socket's URL or subprotocols. It retries a busy or unreachable exchange as the protocol says, reconnects with a fresh token and ticket 5 s before the token's authentication expires, and reports `authorization_lost` when the world refuses the token. It also calls your function before every command.
 - **Strict decoding.** Every frame is checked against the protocol: an unknown field, a newer protocol version or a broken patch stops the scene rather than showing something half-understood.
 - **Proven against the engine's own tests.** The engine's client conformance suite runs against this add-on on every pull request, and a nightly journey connects it to a real local world.
@@ -70,9 +71,123 @@ func greet() -> void:
 
 To run a world on your own machine, use the engine's local world: from a checkout of the engine at the commit in [`CLOCKGROVE_COMMIT`](CLOCKGROVE_COMMIT), `node scripts/dev-world.mjs --port 0` starts one and prints a line of JSON with its origin, scope and a player credential. It needs Node.js 24.21.0 and PostgreSQL 18.6 with pgvector 0.8.7; the engine's [development runbook](https://github.com/clockgrove/clockgrove/blob/main/docs/runbooks/development.md#local-world) has the details, and [Develop](#develop) below does all of it from this repository.
 
+## Bodies, light, walks and sounds
+
+The world says what an object is made of, what the weather and the light are, where an inhabitant walks and where a sound happens. Turning that into nodes stays your game's job. Positions are metres in the frame's own axis order; map them onto your scene's axes if they differ. The snippets below extend the script above.
+
+A rigid body for each movable object. When it comes to rest, send where it settled; the world's next scene says where the object really is. The player's grant needs `runtime:world-move-object`.
+
+```gdscript
+var bodies := {}
+
+
+func _on_physics(object_id: String, physics: ClockgroveTypes.Physics) -> void:
+	var body: RigidBody3D = bodies.get(object_id)
+	if physics == null:
+		if body:
+			body.queue_free()
+			bodies.erase(object_id)
+		return
+	if body == null:
+		body = RigidBody3D.new()
+		body.add_child(CollisionShape3D.new())
+		body.set_meta("frame_id", _pose(object_id).frameId)
+		body.position = ClockgroveTypes.to_position(
+			_pose(object_id).coordinates, client.frame(_pose(object_id).frameId)
+		)
+		body.sleeping_state_changed.connect(_on_rest.bind(object_id, body))
+		add_child(body)
+		bodies[object_id] = body
+	body.mass = physics.mass_grams / 1000.0
+	body.freeze = not physics.movable
+	var collider: CollisionShape3D = body.get_child(0)
+	match physics.shape:
+		"sphere":
+			collider.shape = SphereShape3D.new()
+		"capsule":
+			collider.shape = CapsuleShape3D.new()
+		_:
+			collider.shape = BoxShape3D.new()
+
+
+func _on_rest(object_id: String, body: RigidBody3D) -> void:
+	if not body.sleeping:
+		return
+	var frame: Dictionary = client.frame(body.get_meta("frame_id"))
+	var pose := ClockgroveTypes.to_pose(body.position, frame)
+	var result := await client.move_object(object_id, pose, client.revision)
+	if result.has("refused"):
+		print("move refused: ", result.reason)
+
+
+func _pose(object_id: String) -> Dictionary:
+	for entity in client.scene.entities:
+		if entity.objectId == object_id:
+			return entity.pose
+	return {}
+```
+
+Light from the light band. Band names come from the world pack, so the game maps them to energies.
+
+```gdscript
+const LIGHT := {"night": 0.05, "dusk": 0.4, "day": 1.0}
+
+@onready var sun: DirectionalLight3D = $Sun
+@onready var rain: GPUParticles3D = $Rain
+
+
+func _on_environment(environment: ClockgroveTypes.Weather) -> void:
+	sun.light_energy = LIGHT.get(environment.light_band, 1.0)
+	rain.emitting = environment.rain_intensity > 0
+	rain.amount_ratio = environment.rain_intensity / 10000.0
+```
+
+A walk along the route, at the world's speed.
+
+```gdscript
+var walkers := {}  # object id -> the Node3D your game draws for it
+
+
+func _on_movement(object_id: String, movement: ClockgroveTypes.Movement) -> void:
+	var walker: Node3D = walkers.get(object_id)
+	if walker == null or movement == null or movement.status != "active":
+		return
+	var tween := create_tween()
+	var from := walker.position
+	for point in movement.waypoints:
+		tween.tween_property(walker, "position", point, from.distance_to(point) / movement.speed)
+		from = point
+```
+
+A sound at a cue.
+
+```gdscript
+@export var chime: AudioStream
+
+
+func _on_cue(cue: ClockgroveTypes.Cue) -> void:
+	if cue.kind != "sound":
+		return
+	var player := AudioStreamPlayer3D.new()
+	player.stream = chime
+	player.position = cue.position
+	player.finished.connect(player.queue_free)
+	add_child(player)
+	player.play()
+```
+
+Connect them in `_ready()`:
+
+```gdscript
+	client.physics_changed.connect(_on_physics)
+	client.environment_changed.connect(_on_environment)
+	client.movement_changed.connect(_on_movement)
+	client.cue_positioned.connect(_on_cue)
+```
+
 ## Status
 
-This is early, pre-1.0 software, with no release and no Asset Library entry yet. The add-on covers the scene feed, Say and Influence. It does not yet change the viewed space, ask for selection, conversation or operator detail, or hold private conversations (Talk), and it reports an upgrade the server refused only as a lost connection, since Godot's WebSocket does not expose the refusal's status. Issues are welcome. Pull requests from outside contributors are not accepted before 1.0.
+This is early, pre-1.0 software, with no release and no Asset Library entry yet. The add-on covers the scene feed, physics, environment, routes, positioned cues, Say, Influence and settled moves. It does not yet change the viewed space, ask for selection, conversation or operator detail, or hold private conversations (Talk), and it reports an upgrade the server refused only as a lost connection, since Godot's WebSocket does not expose the refusal's status. Issues are welcome. Pull requests from outside contributors are not accepted before 1.0.
 
 ## Find your way around
 
