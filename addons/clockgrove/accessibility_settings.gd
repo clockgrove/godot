@@ -9,8 +9,10 @@ extends VBoxContainer
 ## $SettingsMenu.add_child(settings)
 ## [/codeblock]
 
+const Narrator := preload("perception_narrator.gd")
+
 ## The narrator whose settings the switches show and change.
-var narrator: ClockgroveNarrator:
+var narrator: Narrator:
 	set = _set_narrator
 
 var _captions := CheckButton.new()
@@ -26,7 +28,7 @@ func _init() -> void:
 	add_child(_speech)
 
 
-func _set_narrator(value: ClockgroveNarrator) -> void:
+func _set_narrator(value: Narrator) -> void:
 	if narrator != null:
 		narrator.settings_changed.disconnect(_sync)
 	narrator = value

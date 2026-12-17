@@ -43,10 +43,12 @@ const CAPTION_LINES := 3
 const CAPTION_MS := 5000
 ## The caption for [signal ClockgroveClient.perception_gap].
 const GAP_TEXT := "Some events were missed."
+const Client := preload("clockgrove_client.gd")
 const GodotTransport := preload("godot_transport.gd")
+const Types := preload("scene_types.gd")
 
 ## The client whose perceptions and space descriptions are narrated.
-var client: ClockgroveClient:
+var client: Client:
 	set = _set_client
 
 ## The clock and timers: [code]now()[/code], [code]schedule(ms, callback)[/code] and
@@ -168,7 +170,7 @@ static func direction_of(local: Vector3) -> String:
 	return "to your right" if local.x > 0.0 else "to your left"
 
 
-func _set_client(value: ClockgroveClient) -> void:
+func _set_client(value: Client) -> void:
 	if client != null:
 		client.perceived.disconnect(_on_perceived)
 		client.perception_gap.disconnect(_on_perception_gap)
@@ -307,7 +309,7 @@ func _direction_to(object_id: String) -> String:
 	var frame := client.frame(str(pose.get("frameId", "")))
 	if frame.is_empty():
 		return ""
-	var position := ClockgroveTypes.to_position(pose.get("coordinates", []), frame)
+	var position := Types.to_position(pose.get("coordinates", []), frame)
 	var camera_3d := get_viewport().get_camera_3d()
 	if camera_3d != null:
 		return direction_of(camera_3d.global_transform.affine_inverse() * position)

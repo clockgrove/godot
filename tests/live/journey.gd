@@ -17,6 +17,7 @@
 extends SceneTree
 
 const Client := preload("res://addons/clockgrove/clockgrove_client.gd")
+const Narrator := preload("res://addons/clockgrove/perception_narrator.gd")
 const Revision := preload("res://addons/clockgrove/revision.gd")
 
 ## The entities the fixture world's first space projects at seed godot-ci.
@@ -69,7 +70,7 @@ func _run() -> void:
 		await process_frame
 		return credential
 	client.perceived.connect(func(perception: Dictionary) -> void: _perceptions.append(perception))
-	var narrator := ClockgroveNarrator.new()
+	var narrator := Narrator.new()
 	narrator.settings_path = NARRATOR_SETTINGS
 	narrator.client = client
 	narrator.speech_enabled = true
