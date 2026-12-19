@@ -71,7 +71,7 @@ func greet() -> void:
 		print("refused: ", result.refused)
 ```
 
-To run a world on your own machine, use the engine's local world: from a checkout of the engine at the commit in [`CLOCKGROVE_COMMIT`](CLOCKGROVE_COMMIT), `node scripts/dev-world.mjs --port 0` starts one and prints a line of JSON with its origin, scope and a player credential. It needs Node.js 24.21.0 and PostgreSQL 18.6 with pgvector 0.8.7; the engine's [development runbook](https://github.com/clockgrove/clockgrove/blob/main/docs/runbooks/development.md#local-world) has the details, and [Develop](#develop) below does all of it from this repository.
+To run a world on your own machine, use the engine's local world: from a checkout of the engine at the commit in [`CLOCKGROVE_COMMIT`](CLOCKGROVE_COMMIT), `node scripts/dev-world.mjs --port 0` starts one and prints a line of JSON with its origin, scope and a player credential. It needs Node.js 26.15.0 and PostgreSQL 18.6 with pgvector 0.8.7; the engine's [development runbook](https://github.com/clockgrove/clockgrove/blob/main/docs/runbooks/development.md#local-world) has the details, and [Develop](#develop) below does all of it from this repository.
 
 ## Bodies, light, walks and sounds
 
@@ -219,7 +219,7 @@ This is early, pre-1.0 software, with no release and no Asset Library entry yet.
 
 ## Develop
 
-The repository is itself a Godot project holding the add-on. On Linux x86_64, with [mise](https://mise.jdx.dev/) for Node.js 24.21.0 and pnpm 12.9.1:
+The repository is itself a Godot project holding the add-on. On Linux x86_64, with [mise](https://mise.jdx.dev/) for Node.js 26.15.0 and pnpm 12.9.1:
 
 ```bash
 bash scripts/godot.sh --install-only               # the pinned Godot, checked against its SHA-512
