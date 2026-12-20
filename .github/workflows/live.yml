@@ -1,9 +1,10 @@
 name: Live
 
-# The live journey: the add-on, headless in the pinned Godot, against a local world that the engine
-# commit pinned in CLOCKGROVE_COMMIT starts with its PostgreSQL (tests/live/run.mjs). It needs a
-# database, so it runs nightly, on demand (`gh workflow run live.yml --ref <branch>`), on every
-# pull request Pendulum makes (a pendulum/ branch) and on any pull request labelled `live`.
+# The live journey: the add-on, headless in the pinned Godot, against the reference world that
+# `clockgrove` (exact version in package.json) ships, started locally with PostgreSQL
+# (tests/live/run.mjs). It needs a database, so it runs nightly, on demand
+# (`gh workflow run live.yml --ref <branch>`), on every pull request Pendulum makes (a pendulum/
+# branch) and on any pull request labelled `live`.
 on:
   schedule:
     - cron: "47 10 * * *" # daily, 2:47 AM Pacific (PST)
@@ -41,15 +42,19 @@ jobs:
           node-version: 26.15.0
           package-manager-cache: false
 
-      - name: Enable the engine's pnpm
+      - name: Enable pnpm from package.json's packageManager
         run: corepack enable
 
-      - name: Fetch and install the pinned engine
-        run: bash scripts/clockgrove.sh fetch
+      - name: Install the Clockgrove packages
+        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
 
-      # The pinned engine's toolchain script: PostgreSQL 18.6 and pgvector 0.8.7.
+      # As the clockgrove README tells a third party: PostgreSQL 18 with pgvector 0.8 on PATH, from
+      # the PostgreSQL project's apt repository (the runner image ships postgresql-common).
       - name: Install PostgreSQL and pgvector
-        run: bash scripts/clockgrove.sh toolchain postgresql pgvector
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-18 postgresql-18-pgvector
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
 
       - name: Install the pinned Godot
         run: bash scripts/godot.sh --install-only
