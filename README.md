@@ -227,12 +227,12 @@ This is early, pre-1.0 software, with no release and no Asset Library entry yet.
 
 ## Develop
 
-The repository is itself a Godot project holding the add-on. On Linux x86_64 you need Node.js 26.15.0, pnpm 12.9.1, and PostgreSQL 18 with pgvector 1.0.x or 0.8.6+. [mise](https://mise.jdx.dev/) is optional: `mise.toml` pins Node.js and pnpm.
+The repository is itself a Godot project holding the add-on. On Linux x86_64 you need Node.js 26.15.0, pnpm 12.9.1, PostgreSQL 18 with pgvector 1.0.x or 0.8.6+, Python 3 with `venv` (for gdtoolkit, which `scripts/gdscript-check.sh` installs), and `curl` and `unzip` (for `scripts/godot.sh`). [mise](https://mise.jdx.dev/) is optional: `mise.toml` pins Node.js and pnpm.
 
-System tools. On Debian or Ubuntu, install PostgreSQL and pgvector from the PostgreSQL project's apt repository, and put them on `PATH`:
+System tools. On Debian or Ubuntu, install Python's `venv`, `curl` and `unzip`, then PostgreSQL and pgvector from the PostgreSQL project's apt repository, and put them on `PATH`:
 
 ```bash
-sudo apt install -y postgresql-common
+sudo apt install -y python3-venv curl unzip postgresql-common
 sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
 sudo apt install -y postgresql-18 postgresql-18-pgvector
 export PATH="/usr/lib/postgresql/18/bin:$PATH"
