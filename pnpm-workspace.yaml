@@ -1,0 +1,6 @@
+# Clockgrove's own packages install as soon as they are published; every other package keeps
+# pnpm's one-day minimumReleaseAge. Decided for client repositories on 2026-12-19 (#96).
+minimumReleaseAgeExclude:
+  - '@clockgrove/*'
+  - clockgrove
+  - create-clockgrove

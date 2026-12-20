@@ -47,9 +47,9 @@ env:
   PENDULUM_AUTO_MERGE: "true"
   PENDULUM_PUBLISH_TRANSCRIPTS: "false" # true: on a public repository the usage artifacts carry the agent's event stream and sessions readable by anyone signed in to GitHub; false seals them (docs/PRIVACY.md)
   PENDULUM_NOTIFY: kirkmarple-clockgrove#318831919 # login#id: the id pins the account (setup writes it)
-  PENDULUM_SETUP: corepack enable && bash scripts/clockgrove.sh fetch && bash scripts/godot.sh --install-only # the engine at CLOCKGROVE_COMMIT (its conformance suite) and the pinned, checksum-verified Godot
-  PENDULUM_INSTALL: none # auto (from the lockfile), none, or your own command
-  PENDULUM_VALIDATION: 'serial: bash scripts/gdscript-check.sh, node .clockgrove/packages/client/conformance/cli.mjs -- bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd'
+  PENDULUM_SETUP: corepack enable && bash scripts/godot.sh --install-only # pnpm and the pinned, checksum-verified Godot; the Clockgrove packages come from PENDULUM_INSTALL
+  PENDULUM_INSTALL: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile # the Clockgrove packages at package.json's exact versions (the conformance runner), from the branch under work
+  PENDULUM_VALIDATION: 'serial: bash scripts/gdscript-check.sh, pnpm exec clockgrove-conformance -- bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd'
   PENDULUM_BUDGET_COMMAND: ""
   PENDULUM_REGENERATE: "" # writes the paths .gitattributes marks pendulum-generated, in place (docs/INSTALL.md, Generated files); empty: none
   PENDULUM_PROTECTED_PATHS: scripts/clockgrove.sh, scripts/godot.sh # setup runs them on the runner, beside the App key
@@ -58,10 +58,10 @@ env:
   PENDULUM_TIME_ZONE: "" # the IANA zone visible times are written in (America/Los_Angeles); empty: the machine's own in local mode, UTC on Actions and in the cloud sandbox
   PENDULUM_PROJECT: PVT_kwDOEvXlbc4BuYKB # the Pendulum board's node id (setup records it with the board)
   PENDULUM_REVIEW_POLICY: safety-only # one review round; only security, data-safety and state-safety findings hold a merge, the rest go to a follow-up issue
-  PENDULUM_LOCAL_SETUP: corepack enable && bash scripts/clockgrove.sh fetch && bash scripts/godot.sh --install-only # the same setup on the local route, so a fresh clone has the engine's packages
+  PENDULUM_LOCAL_SETUP: corepack enable && bash scripts/godot.sh --install-only # the same setup on the local route
   # gdtoolkit (gdlint, gdformat) installs from PyPI in validation.
-  PENDULUM_LOCAL_DOMAINS: pypi.org files.pythonhosted.org release-assets.githubusercontent.com # gdtoolkit; the pinned Godot's release download
-  PENDULUM_ALLOWED_DOMAINS: pypi.org files.pythonhosted.org release-assets.githubusercontent.com # the same, for every step on Actions and in a cloud sandbox
+  PENDULUM_LOCAL_DOMAINS: pypi.org files.pythonhosted.org release-assets.githubusercontent.com registry.npmjs.org # gdtoolkit; the pinned Godot's release download; the Clockgrove packages
+  PENDULUM_ALLOWED_DOMAINS: pypi.org files.pythonhosted.org release-assets.githubusercontent.com registry.npmjs.org # the same, for every step on Actions and in a cloud sandbox
 permissions: # the job token reads code and Actions; every write goes through the App's token
   contents: read
   actions: read # the dispatcher sums today's usage artifacts; doctor lists the CI workflow's triggers

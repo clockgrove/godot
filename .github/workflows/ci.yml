@@ -1,8 +1,8 @@
 name: CI
 
 # The fast tier, on every pull request, merge-queue entry and push to main: licence metadata
-# (REUSE 3.3), then GDScript lint and format (gdtoolkit) and the engine's client conformance suite
-# against the add-on, with the engine commit pinned in CLOCKGROVE_COMMIT and the Godot that
+# (REUSE 3.3), then GDScript lint and format (gdtoolkit) and the client conformance suite against
+# the add-on, from @clockgrove/client at the exact version in package.json, with the Godot that
 # scripts/godot.sh pins. The live journey needs PostgreSQL and runs in live.yml, not here.
 on:
   pull_request:
@@ -39,19 +39,18 @@ jobs:
         with:
           persist-credentials: false
 
-      # The engine's Node.js (its package.json engines) runs its conformance runner;
-      # scripts/clockgrove.sh fetch fails when the pinned commit asks for another one.
+      # mise.toml's Node.js, which package.json's engines repeats, runs the conformance runner.
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.0
           package-manager-cache: false
 
-      - name: Enable the engine's pnpm
+      - name: Enable pnpm from package.json's packageManager
         run: corepack enable
 
-      - name: Fetch and install the pinned engine
-        run: bash scripts/clockgrove.sh fetch
+      - name: Install the Clockgrove packages
+        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
 
       - name: Install the pinned Godot
         run: bash scripts/godot.sh --install-only
@@ -61,5 +60,5 @@ jobs:
 
       - name: Run the client conformance suite
         run: >-
-          node .clockgrove/packages/client/conformance/cli.mjs --
+          pnpm exec clockgrove-conformance --
           bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
