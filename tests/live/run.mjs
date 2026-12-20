@@ -1,4 +1,4 @@
-// The live journey: starts the reference world clockgrove@0.10.0 ships (examples/reference) with
+// The live journey: starts the reference world the clockgrove package ships (examples/reference) with
 // `clockgrove world dev`, born with its clock paused, and connects the add-on to it headless with the
 // player credential (tests/live/journey.gd), which round-trips a Say and an Influence and then prints
 // a marker line with its revision and simulation time. On the marker, this script advances the clock

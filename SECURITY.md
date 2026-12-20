@@ -6,7 +6,7 @@ Do not report a suspected vulnerability in a public issue, pull request or discu
 
 ## What to include
 
-- the commit you tested, and the engine commit it pinned (`CLOCKGROVE_COMMIT`);
+- the commit you tested, and the Clockgrove package versions in its `package.json`;
 - the affected part of the add-on, and the Godot version;
 - the steps that reproduce the problem, with synthetic data;
 - the behavior you expected and the behavior you observed;

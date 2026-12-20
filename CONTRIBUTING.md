@@ -20,16 +20,17 @@ Search the existing issues first. Each issue has a native issue type (`Feature`,
 - Run `bash scripts/gdscript-check.sh --write`, then `bash scripts/gdscript-check.sh` and the conformance suite, and the live journey when the change affects the socket, the HTTP commands or decoding (README, "Develop"). Report the commands you ran and their results.
 - Never include credentials, secrets, personal data or private source in an issue, a pull request or a commit.
 
-## Moving the engine pin
+## Moving the Clockgrove packages
 
-`CLOCKGROVE_COMMIT` holds one full engine commit SHA. The live journey's local world, locally and in CI, uses that commit, fetched into `.clockgrove/` by `scripts/clockgrove.sh`. To move to a newer engine:
+Clockgrove comes only from npm. `package.json` holds `clockgrove` (the local world), `@clockgrove/client` (the conformance runner) and `wrangler` (the peer `clockgrove` needs) at exact versions, and `pnpm-lock.yaml` locks them. Dependabot proposes the bumps. To move them by hand:
 
-1. Put the new full SHA in `CLOCKGROVE_COMMIT` and run `mise exec -- bash scripts/clockgrove.sh fetch`. If the engine's `package.json` pins another Node.js, the fetch says so: update `mise.toml` and the `node-version` in `.github/workflows/` to match.
-2. Read what changed in the engine's `docs/protocols/scene-protocol.md` since the old pin, and in the conformance suite in `@clockgrove/client`'s releases, and change the add-on to match.
-3. Run the conformance suite and the live journey (README, "Develop"). If the local world's fixture changed, update the expected entities in `tests/live/journey.gd`.
-4. Open one pull request with the pin and its fixes.
+1. Run `pnpm add -D -E clockgrove@<v> @clockgrove/client@<v>`, and set `wrangler` to the exact version in `clockgrove`'s `peerDependencies`.
+2. If the packages need another Node.js, update `mise.toml`, `engines` in `package.json` and the `node-version` in `.github/workflows/` to match.
+3. Read what changed in the engine's `docs/protocols/scene-protocol.md` and in the packages' releases, and change the add-on to match.
+4. Run the conformance suite and the live journey (README, "Develop"). If the reference world changed, update the expected entities in `tests/live/journey.gd`.
+5. Open one pull request with the versions and their fixes.
 
-The conformance runner is not part of the pin. `@clockgrove/client` moves like any npm dependency: change its exact version in `package.json`, run `mise exec -- pnpm install`, and run the conformance suite. Dependabot proposes these updates. `pnpm-workspace.yaml` exempts Clockgrove's own packages (`@clockgrove/*`, `clockgrove`, `create-clockgrove`) from pnpm's one-day `minimumReleaseAge`, so a new release installs at once; every other package keeps the one-day guard.
+`pnpm-workspace.yaml` exempts Clockgrove's own packages (`@clockgrove/*`, `clockgrove`, `create-clockgrove`) from pnpm's one-day `minimumReleaseAge`, so a new release installs at once; every other package keeps the one-day guard.
 
 ## Moving the Godot version
 
