@@ -223,9 +223,10 @@ The repository is itself a Godot project holding the add-on. On Linux x86_64, wi
 
 ```bash
 bash scripts/godot.sh --install-only               # the pinned Godot, checked against its SHA-512
-mise exec -- bash scripts/clockgrove.sh fetch      # the engine, at the commit this add-on is built against
+mise exec -- pnpm install --frozen-lockfile        # the Clockgrove packages at package.json's exact versions: the conformance runner
+mise exec -- bash scripts/clockgrove.sh fetch      # the engine at CLOCKGROVE_COMMIT, for the live journey's local world only
 bash scripts/gdscript-check.sh                     # gdlint, gdformat and the unit tests
-mise exec -- node .clockgrove/packages/client/conformance/cli.mjs -- \
+mise exec -- pnpm exec clockgrove-conformance -- \
   bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
 bash scripts/clockgrove.sh toolchain postgresql pgvector
 mise exec -- node tests/live/run.mjs               # the live journey against a local world

@@ -1,8 +1,9 @@
-## The conformance adapter: the engine's client conformance runner drives ClockgroveClient through
-## it, one process per scenario, over NDJSON (actions on stdin, events on stdout; the pinned
-## engine's packages/client/conformance/README.md). Run from the repository root:
+## The conformance adapter: the client conformance runner of @clockgrove/client (the exact version
+## in package.json) drives ClockgroveClient through it, one process per scenario, over NDJSON
+## (actions on stdin, events on stdout; "Adapter protocol" in packages/client/conformance/README.md
+## of https://github.com/clockgrove/clockgrove). Run from the repository root:
 ##
-##   node .clockgrove/packages/client/conformance/cli.mjs -- \
+##   pnpm exec clockgrove-conformance -- \
 ##     bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
 ##
 ## The client gets a fake transport: sockets the runner opens, delivers to, closes and errors (an

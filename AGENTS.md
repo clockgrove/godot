@@ -18,12 +18,13 @@ These rules apply to human and agent contributors alike. [README.md](README.md) 
 
 - `CLOCKGROVE_COMMIT` holds the one engine commit this repository is built and tested against; `bash scripts/clockgrove.sh fetch` checks it out into `.clockgrove/` (ignored by Git). Never point at a branch, a tag or a local engine clone, and never edit `.clockgrove/`.
 - Move the pin in its own pull request, with the fixes it needs ([CONTRIBUTING.md](CONTRIBUTING.md), "Moving the engine pin").
+- The conformance runner is `@clockgrove/client` from npm, at the exact version in `package.json` and `pnpm-lock.yaml`. It moves like any dependency, and Dependabot proposes its updates. The commit pin is for the local world only.
 - Node.js and pnpm follow the pinned engine: `mise.toml` and the workflows' `node-version` match its `engines.node`. Run Node through `mise exec --`.
 
 ## Built from the specification, through the protocol only
 
 - The add-on is written from the pinned engine's [scene protocol specification](https://github.com/clockgrove/clockgrove/blob/main/docs/protocols/scene-protocol.md), not ported from the engine's TypeScript SDK. When the add-on and the specification disagree, fix the add-on; when the specification is unclear or disagrees with the engine, raise it as an issue on the engine.
-- The add-on talks to a world only over the scene socket and the HTTP routes the specification lists. Nothing in this repository imports or runs engine source, except the engine's published entry points: the conformance runner (`packages/client/conformance/cli.mjs`) and the local world (`scripts/dev-world.mjs`).
+- The add-on talks to a world only over the scene socket and the HTTP routes the specification lists. Nothing in this repository imports or runs engine source, except the engine's published entry points: the conformance runner (`clockgrove-conformance` from `@clockgrove/client`) and the local world (`scripts/dev-world.mjs`).
 - Use what Godot provides (WebSocketPeer, HTTPRequest, JSON, Timer) and maintained, pinned tools before writing your own. The protocol state machine and the strict decoder are this repository's own code because nothing else implements them.
 - No backward compatibility before 1.0: when the protocol changes, change the add-on in place, with no shim for an older engine.
 
