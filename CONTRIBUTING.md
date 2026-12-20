@@ -29,7 +29,7 @@ Search the existing issues first. Each issue has a native issue type (`Feature`,
 3. Run the conformance suite and the live journey (README, "Develop"). If the local world's fixture changed, update the expected entities in `tests/live/journey.gd`.
 4. Open one pull request with the pin and its fixes.
 
-The conformance runner is not part of the pin. `@clockgrove/client` moves like any npm dependency: change its exact version in `package.json`, run `mise exec -- pnpm install`, and run the conformance suite. Dependabot proposes these updates.
+The conformance runner is not part of the pin. `@clockgrove/client` moves like any npm dependency: change its exact version in `package.json`, run `mise exec -- pnpm install`, and run the conformance suite. Dependabot proposes these updates. `pnpm-workspace.yaml` exempts Clockgrove's own packages (`@clockgrove/*`, `clockgrove`, `create-clockgrove`) from pnpm's one-day `minimumReleaseAge`, so a new release installs at once; every other package keeps the one-day guard.
 
 ## Moving the Godot version
 
