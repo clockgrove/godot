@@ -6,7 +6,7 @@
 // the advanced revision to the file at CLOCKGROVE_ADVANCED_FILE; the Godot side passes once the
 // add-on has received at least one patch and converged to that revision. Then it stops the world
 // with SIGTERM and checks that it exits 0. Needs `pnpm install --frozen-lockfile` and PostgreSQL 18
-// with pgvector 0.8.6 or later in the 0.8 series (not 1.0) on PATH.
+// with pgvector 1.0.x or 0.8.6+ on PATH.
 //   node tests/live/run.mjs
 // The world's ready line carries credentials: it is parsed, never printed. The owner credential
 // stays in this script and is never given to Godot.
