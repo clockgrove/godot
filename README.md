@@ -79,7 +79,7 @@ npm install --save-dev "wrangler@$(node -p "require('clockgrove/package.json').p
 npx clockgrove world dev --example reference --port 0
 ```
 
-The last command starts the reference world and prints a line of JSON with its origin, scope and a player credential. It needs Node.js 24 or later, and PostgreSQL 18 with pgvector 0.8 on `PATH`. [Develop](#develop) below does all of it from this repository.
+The last command starts the reference world and prints a line of JSON with its origin, scope and a player credential. It needs Node.js 24 or later, and PostgreSQL 18 with pgvector 0.8.6 or later in the 0.8 series on `PATH`. [Develop](#develop) below does all of it from this repository.
 
 ## Bodies, light, walks and sounds
 
@@ -227,14 +227,17 @@ This is early, pre-1.0 software, with no release and no Asset Library entry yet.
 
 ## Develop
 
-The repository is itself a Godot project holding the add-on. On Linux x86_64 you need Node.js 26.15.0, pnpm 12.9.1, and PostgreSQL 18 with pgvector 0.8. [mise](https://mise.jdx.dev/) is optional: `mise.toml` pins Node.js and pnpm.
+The repository is itself a Godot project holding the add-on. On Linux x86_64 you need Node.js 26.15.0, pnpm 12.9.1, and PostgreSQL 18 with pgvector 0.8 (0.8.6 or later). [mise](https://mise.jdx.dev/) is optional: `mise.toml` pins Node.js and pnpm.
 
-System tools. On Debian or Ubuntu, install PostgreSQL and pgvector from the PostgreSQL project's apt repository, and put them on `PATH`:
+System tools. On Debian or Ubuntu, install PostgreSQL from the PostgreSQL project's apt repository, compile pgvector 0.8 as [pgvector's README](https://github.com/pgvector/pgvector/tree/v0.8.7#linux-and-mac) says (that repository's `postgresql-18-pgvector` is now pgvector 1.0, which `clockgrove` refuses), and put PostgreSQL on `PATH`:
 
 ```bash
-sudo apt install -y postgresql-common
+sudo apt install -y postgresql-common build-essential git
 sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-sudo apt install -y postgresql-18 postgresql-18-pgvector
+sudo apt install -y postgresql-18 postgresql-server-dev-18
+git clone --depth 1 --branch v0.8.7 https://github.com/pgvector/pgvector.git /tmp/pgvector
+make -C /tmp/pgvector PG_CONFIG=/usr/lib/postgresql/18/bin/pg_config with_llvm=no
+sudo make -C /tmp/pgvector install PG_CONFIG=/usr/lib/postgresql/18/bin/pg_config with_llvm=no
 export PATH="/usr/lib/postgresql/18/bin:$PATH"
 ```
 
