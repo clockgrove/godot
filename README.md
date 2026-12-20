@@ -71,7 +71,15 @@ func greet() -> void:
 		print("refused: ", result.refused)
 ```
 
-To run a world on your own machine, use the engine's local world: from a checkout of the engine at the commit in [`CLOCKGROVE_COMMIT`](CLOCKGROVE_COMMIT), `node scripts/dev-world.mjs --port 0` starts one and prints a line of JSON with its origin, scope and a player credential. It needs Node.js 26.15.0 and PostgreSQL 18.6 with pgvector 0.8.7; the engine's [development runbook](https://github.com/clockgrove/clockgrove/blob/main/docs/runbooks/development.md#local-world) has the details, and [Develop](#develop) below does all of it from this repository.
+To run a world on your own machine, use the published [`clockgrove`](https://www.npmjs.com/package/clockgrove) package. In your project, install it and its Wrangler peer:
+
+```bash
+npm install --save-dev clockgrove
+npm install --save-dev "wrangler@$(node -p "require('clockgrove/package.json').peerDependencies.wrangler")"
+npx clockgrove world dev --example reference --port 0
+```
+
+The last command starts the reference world and prints a line of JSON with its origin, scope and a player credential. It needs Node.js 24 or later, and PostgreSQL 18 with pgvector 1.0.x or 0.8.6+ on `PATH`. [Develop](#develop) below does all of it from this repository.
 
 ## Bodies, light, walks and sounds
 
@@ -215,24 +223,33 @@ This is early, pre-1.0 software, with no release and no Asset Library entry yet.
 | [`conformance/adapter.gd`](conformance/adapter.gd) | Drives the add-on for the engine's client conformance suite |
 | [`tests/unit`](tests/unit) | Unit tests of the connection-ticket exchange and renewal, run by `scripts/gdscript-check.sh` |
 | [`tests/live`](tests/live) | The live journey against a local world |
-| [`scripts`](scripts) | The pinned Godot, the pinned engine and the GDScript checks |
+| [`scripts`](scripts) | The pinned Godot and the GDScript checks |
 
 ## Develop
 
-The repository is itself a Godot project holding the add-on. On Linux x86_64, with [mise](https://mise.jdx.dev/) for Node.js 26.15.0 and pnpm 12.9.1:
+The repository is itself a Godot project holding the add-on. On Linux x86_64 you need Node.js 26.15.0, pnpm 12.9.1, PostgreSQL 18 with pgvector 1.0.x or 0.8.6+, Python 3 with `venv` (for gdtoolkit, which `scripts/gdscript-check.sh` installs), and `curl` and `unzip` (for `scripts/godot.sh`). [mise](https://mise.jdx.dev/) is optional: `mise.toml` pins Node.js and pnpm.
+
+System tools. On Debian or Ubuntu, install Python's `venv`, `curl` and `unzip`, then PostgreSQL and pgvector from the PostgreSQL project's apt repository, and put them on `PATH`:
+
+```bash
+sudo apt install -y python3-venv curl unzip postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+sudo apt install -y postgresql-18 postgresql-18-pgvector
+export PATH="/usr/lib/postgresql/18/bin:$PATH"
+```
+
+Then, from a fresh clone:
 
 ```bash
 bash scripts/godot.sh --install-only               # the pinned Godot, checked against its SHA-512
-mise exec -- pnpm install --frozen-lockfile        # the Clockgrove packages at package.json's exact versions: the conformance runner
-mise exec -- bash scripts/clockgrove.sh fetch      # the engine at CLOCKGROVE_COMMIT, for the live journey's local world only
+pnpm install --frozen-lockfile                     # the Clockgrove packages at package.json's exact versions: the conformance runner and the local world
 bash scripts/gdscript-check.sh                     # gdlint, gdformat and the unit tests
-mise exec -- pnpm exec clockgrove-conformance -- \
+pnpm exec clockgrove-conformance -- \
   bash scripts/godot.sh --headless --no-header --path . --script res://conformance/adapter.gd
-bash scripts/clockgrove.sh toolchain postgresql pgvector
-mise exec -- node tests/live/run.mjs               # the live journey against a local world
+node tests/live/run.mjs                            # the live journey against a local world
 ```
 
-Pull requests run the GDScript checks and the conformance suite. The live journey runs nightly, and on any pull request labelled `live`. [CONTRIBUTING.md](CONTRIBUTING.md) says how to move the engine pin, and [AGENTS.md](AGENTS.md) has the rules for human and agent contributors alike.
+Pull requests run the GDScript checks and the conformance suite. The live journey runs nightly, and on any pull request labelled `live`. [CONTRIBUTING.md](CONTRIBUTING.md) says how to move the Clockgrove package versions, and [AGENTS.md](AGENTS.md) has the rules for human and agent contributors alike.
 
 ## Help, security and licence
 
