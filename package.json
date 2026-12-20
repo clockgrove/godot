@@ -1,12 +1,14 @@
 {
   "name": "clockgrove-godot",
   "private": true,
-  "description": "Pins the Clockgrove engine tools this Godot add-on is tested with.",
+  "description": "Pins the Clockgrove packages this Godot add-on is tested with: the conformance runner and the local world for the live journey.",
   "packageManager": "pnpm@12.9.1",
   "engines": {
     "node": "26.15.0"
   },
   "devDependencies": {
-    "@clockgrove/client": "0.10.0"
+    "@clockgrove/client": "0.10.0",
+    "clockgrove": "0.10.0",
+    "wrangler": "4.173.1"
   }
 }

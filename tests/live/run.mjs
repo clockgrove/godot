@@ -1,12 +1,12 @@
-// The live journey: starts the pinned engine's local world, born with its clock paused, and connects
-// the add-on to it headless with the player credential (tests/live/journey.gd), which round-trips a
-// Say and an Influence and then prints a marker line with its revision and simulation time. On the
-// marker, this script advances the clock one simulated day with the owner credential through the
-// ready line's `clock.advance`, and writes the advanced revision to the file at
-// CLOCKGROVE_ADVANCED_FILE; the Godot side passes once the add-on
-// has received at least one patch and converged to that revision. Then it stops the world with
-// SIGTERM and checks that it exits 0. Needs `bash scripts/clockgrove.sh fetch` and the engine's
-// PostgreSQL toolchain (`bash scripts/clockgrove.sh toolchain postgresql pgvector`).
+// The live journey: starts the reference world clockgrove@0.10.0 ships (examples/reference) with
+// `clockgrove world dev`, born with its clock paused, and connects the add-on to it headless with the
+// player credential (tests/live/journey.gd), which round-trips a Say and an Influence and then prints
+// a marker line with its revision and simulation time. On the marker, this script advances the clock
+// one simulated day with the owner credential through the ready line's `clock.advance`, and writes
+// the advanced revision to the file at CLOCKGROVE_ADVANCED_FILE; the Godot side passes once the
+// add-on has received at least one patch and converged to that revision. Then it stops the world
+// with SIGTERM and checks that it exits 0. Needs `pnpm install --frozen-lockfile` and PostgreSQL 18
+// with pgvector 0.8 on PATH.
 //   node tests/live/run.mjs
 // The world's ready line carries credentials: it is parsed, never printed. The owner credential
 // stays in this script and is never given to Godot.
@@ -25,7 +25,17 @@ const UNAVAILABLE_RETRIES = 5;
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const world = spawn(
   process.execPath,
-  [`${root}.clockgrove/scripts/dev-world.mjs`, "--port", "0", "--seed", "godot-ci"],
+  [
+    fileURLToPath(import.meta.resolve("clockgrove/clockgrove")),
+    "world",
+    "dev",
+    "--example",
+    "reference",
+    "--seed",
+    "godot-ci",
+    "--port",
+    "0",
+  ],
   { stdio: ["ignore", "pipe", "inherit"] },
 );
 const exited = once(world, "exit");
