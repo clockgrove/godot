@@ -97,6 +97,9 @@ func _run() -> void:
 		"captions and speech are switched and kept across a reload": _test_settings,
 		"announcements are rate-limited and grouped, captions are not": _test_rate_limit,
 		"the describe action asks for the space and reads it at once": _test_describe,
+		"a whisper to the player is read after a burst": _test_direct_kept,
+		"every whisper to the player is read, in arrival order": _test_direct_order,
+		"the words of a decoded whisper are read": _test_speech_words,
 		"speech repeats each announcement only while it is on": _test_speech,
 		"the settings panel follows and changes the narrator": _test_panel,
 	}
@@ -214,6 +217,80 @@ func _test_describe() -> void:
 	_expect(_named("announced") == ["Two."], "the waiting perception after it")
 
 
+func _test_direct_kept() -> void:
+	_start()
+	_perceive("One.", "")
+	_expect(_named("announced") == ["One."], "the first perception announced at once")
+	_perceive("A visitor whispers to you.", "", "direct-target")
+	for text: String in ["Step one.", "Step two.", "Step three.", "Step four.", "A door shuts."]:
+		_perceive(text, "")
+	_transport.advance(Narrator.ANNOUNCE_INTERVAL_MS)
+	var announced := _named("announced")
+	var expected := "A visitor whispers to you. Step three. Step four. A door shuts."
+	_expect(announced == [expected], "the whisper and the latest three, not %s" % [announced])
+
+
+func _test_direct_order() -> void:
+	_start()
+	_perceive("One.", "")
+	_named("announced")
+	var arrivals := [
+		["Rain.", ""],
+		["First whisper.", "direct-target"],
+		["Wind.", ""],
+		["Bell.", ""],
+		["Second whisper.", "direct-target"],
+		["Steps.", ""],
+		["Door.", ""],
+		["Third whisper.", "direct-target"],
+		["Owl.", ""],
+	]
+	for arrival: Array in arrivals:
+		_perceive(arrival[0], "", arrival[1])
+	_transport.advance(Narrator.ANNOUNCE_INTERVAL_MS - 1)
+	_expect(_named("announced").is_empty(), "nothing inside the interval")
+	_transport.advance(1)
+	var announced := _named("announced")
+	_expect(announced.size() == 1, "one announcement in the interval, not %s" % [announced])
+	var text: String = announced[0] if announced.size() == 1 else ""
+	var at := -1
+	for whisper: String in ["First whisper.", "Second whisper.", "Third whisper."]:
+		var index := text.find(whisper)
+		_expect(index > at, "%s after the one before it in %s" % [whisper, text])
+		at = index
+	_expect(text.contains("Steps. Door."), "the latest others kept in %s" % text)
+	_expect(not text.contains("Rain."), "the oldest other dropped from %s" % text)
+	_transport.advance(Narrator.ANNOUNCE_INTERVAL_MS * 2)
+	_expect(_named("announced").is_empty(), "nothing more once they are read")
+
+
+func _test_speech_words() -> void:
+	_start()
+	_snapshot()
+	_events.clear()
+	_send(
+		{
+			"protocolVersion": 1,
+			"type": "perception",
+			"cursor": "cursor-1",
+			"resolverVersion": "clockgrove-audience-resolver@3",
+			"reasonCode": "direct-target",
+			"modality": "sound",
+			"detailLevel": "full",
+			"spaceId": "beacon.hall",
+			"simulationTime": "79200000",
+			"description": "A visitor whispers to you.",
+			"speech":
+			{"kind": "whisper", "speakerPersonaId": "persona.ada", "text": "Meet me at dawn."},
+		}
+	)
+	var announced := _named("announced")
+	_expect(
+		announced == ['A visitor whispers to you. "Meet me at dawn."'],
+		"the words read, not %s" % [announced]
+	)
+
+
 func _test_speech() -> void:
 	_start()
 	_perceive("One.", "")
@@ -295,10 +372,12 @@ func _socket() -> FakeSocket:
 	return _sockets.back()
 
 
-func _perceive(description: String, actor_id: String) -> void:
+func _perceive(description: String, actor_id: String, reason_code := "") -> void:
 	var perception := {"description": description}
 	if not actor_id.is_empty():
 		perception.actorId = actor_id
+	if not reason_code.is_empty():
+		perception.reasonCode = reason_code
 	_client.perceived.emit(perception)
 
 

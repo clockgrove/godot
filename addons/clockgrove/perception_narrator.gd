@@ -8,9 +8,11 @@ extends Node
 ## direction it came from relative to the current camera when the perception names an entity whose
 ## pose is in the scene. Each one is also announced through Godot's accessibility support (a
 ## polite live region), at most once every [constant ANNOUNCE_INTERVAL_MS], the ones in between
-## grouped. With [member speech_enabled] each announcement is also spoken with Godot's
-## text-to-speech, which needs the project setting [code]audio/general/text_to_speech[/code]. The
-## [constant DESCRIBE_ACTION] input action (F2 unless the game binds it) reads where the viewer is.
+## grouped; a perception addressed to the viewer (its [code]reasonCode[/code] is
+## [code]direct-target[/code]) is never dropped from the group. With [member speech_enabled] each
+## announcement is also spoken with Godot's text-to-speech, which needs the project setting
+## [code]audio/general/text_to_speech[/code]. The [constant DESCRIBE_ACTION] input action (F2
+## unless the game binds it) reads where the viewer is.
 ## [member captions_enabled] and [member speech_enabled] persist in [member settings_path];
 ## [ClockgroveAccessibilitySettings] offers both as switches for a game's settings menu.
 ## [codeblock]
@@ -35,7 +37,9 @@ signal settings_changed
 const DESCRIBE_ACTION := "clockgrove_describe_location"
 ## The shortest time between two rate-limited announcements, in milliseconds.
 const ANNOUNCE_INTERVAL_MS := 1500
-## How many waiting announcements are kept; older ones are dropped.
+## How many waiting announcements other than those addressed to the viewer are kept; older ones
+## are dropped. A perception whose [code]reasonCode[/code] is [code]direct-target[/code] is never
+## dropped.
 const MAX_PENDING := 3
 ## How many captions are shown at once.
 const CAPTION_LINES := 3
@@ -74,7 +78,7 @@ var _live_label: Label
 var _lines: Array[Dictionary] = []
 var _next_line := 0
 var _last_announced := -1
-var _pending: Array[String] = []
+var _pending: Array[Dictionary] = []
 var _timer := -1
 
 
@@ -145,17 +149,25 @@ func describe_location() -> bool:
 
 ## The caption of [param perception]: its description, with the direction it came from relative to
 ## the current camera when it names an entity whose pose is in the scene, as in
-## [code]A loud thud from the desk, to your left.[/code]
+## [code]A loud thud from the desk, to your left.[/code] When it carries speech, the words follow
+## in double quotes unless the description already holds them, as in
+## [code]A visitor whispers to you. "Meet me at dawn."[/code]
 func caption_for(perception: Dictionary) -> String:
 	var description := str(perception.get("description", ""))
+	var caption := description
 	var direction := _direction_to(str(perception.get("actorId", perception.get("targetId", ""))))
-	if direction.is_empty():
-		return description
-	var punctuation := "."
-	if description.right(1) in [".", "!", "?"]:
-		punctuation = description.right(1)
-		description = description.left(-1)
-	return "%s, %s%s" % [description, direction, punctuation]
+	if not direction.is_empty():
+		var punctuation := "."
+		if description.right(1) in [".", "!", "?"]:
+			punctuation = description.right(1)
+			description = description.left(-1)
+		caption = "%s, %s%s" % [description, direction, punctuation]
+	var speech: Variant = perception.get("speech")
+	if speech is Dictionary:
+		var words := str(speech.get("text", ""))
+		if not words.is_empty() and not caption.contains(words):
+			caption = '%s "%s"' % [caption, words] if not caption.is_empty() else '"%s"' % words
+	return caption
 
 
 ## The direction of [param local], a position in a 3D camera's own space: [code]ahead[/code]
@@ -198,7 +210,7 @@ func _set_speech_enabled(value: bool) -> void:
 
 
 func _on_perceived(perception: Dictionary) -> void:
-	_narrate(caption_for(perception))
+	_narrate(caption_for(perception), perception.get("reasonCode") == "direct-target")
 
 
 func _on_perception_gap() -> void:
@@ -224,15 +236,17 @@ func _on_space_described(description: Dictionary) -> void:
 		_timer = transport.schedule(ANNOUNCE_INTERVAL_MS, _flush)
 
 
-func _narrate(text: String) -> void:
+## [param keep] marks an announcement addressed to the viewer, which waiting never drops.
+func _narrate(text: String, keep := false) -> void:
 	_caption(text)
 	var now: int = transport.now()
 	if _timer == -1 and (_last_announced < 0 or now - _last_announced >= ANNOUNCE_INTERVAL_MS):
 		_announce(text, false)
 		return
-	_pending.append(text)
-	if _pending.size() > MAX_PENDING:
-		_pending = _pending.slice(-MAX_PENDING)
+	_pending.append({"text": text, "keep": keep})
+	var other := func(entry: Dictionary) -> bool: return not entry.keep
+	if _pending.filter(other).size() > MAX_PENDING:
+		_pending.remove_at(_pending.find_custom(other))
 	if _timer == -1:
 		_timer = transport.schedule(_last_announced + ANNOUNCE_INTERVAL_MS - now, _flush)
 
@@ -241,7 +255,10 @@ func _flush() -> void:
 	_timer = -1
 	if _pending.is_empty():
 		return
-	var text := " ".join(_pending)
+	var texts: PackedStringArray = []
+	for entry in _pending:
+		texts.append(entry.text)
+	var text := " ".join(texts)
 	_pending.clear()
 	_announce(text, false)
 

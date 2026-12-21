@@ -50,7 +50,9 @@ signal cue_positioned(cue: Types.Cue)
 ## [code]modality[/code], [code]detailLevel[/code] ([code]full[/code] or [code]reduced[/code]),
 ## [code]spaceId[/code], [code]simulationTime[/code] (a decimal string) and an English
 ## [code]description[/code], plus [code]actorId[/code] and [code]targetId[/code] when present at
-## full detail. It never changes the scene. Once every listener returns it is acknowledged, and a
+## full detail, and at full detail [code]speech[/code] ([code]kind[/code],
+## [code]speakerPersonaId[/code], [code]text[/code]) when the perception carries spoken words.
+## It never changes the scene. Once every listener returns it is acknowledged, and a
 ## reconnect resumes the feed after it.
 signal perceived(perception: Dictionary)
 ## The world could not replay every perception since the last one received: some were missed.
