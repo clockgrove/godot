@@ -21,6 +21,10 @@ class Physics:
 	var material := ""
 	## [code]box[/code], [code]sphere[/code] or [code]capsule[/code].
 	var shape := ""
+	## Surface friction, 0 to 2.
+	var friction := 0.0
+	## Restitution (bounce), 0 to 1.
+	var restitution := 0.0
 
 	## Whether [param other] holds the same values.
 	func equals(other: Physics) -> bool:
@@ -31,7 +35,17 @@ class Physics:
 			and mass_grams == other.mass_grams
 			and material == other.material
 			and shape == other.shape
+			and friction == other.friction
+			and restitution == other.restitution
 		)
+
+	## The surface a game assigns to a body's [code]physics_material_override[/code]. Godot's
+	## [code]bounce[/code] is the protocol's restitution.
+	func physics_material() -> PhysicsMaterial:
+		var surface := PhysicsMaterial.new()
+		surface.friction = friction
+		surface.bounce = restitution
+		return surface
 
 
 ## The weather, and the environment when the world's pack has one. (Godot's own Environment class
@@ -172,6 +186,8 @@ static func physics_from(value: Dictionary) -> Physics:
 	physics.mass_grams = int(value.mass)
 	physics.material = value.material
 	physics.shape = value.shape
+	physics.friction = float(value.friction)
+	physics.restitution = float(value.restitution)
 	return physics
 
 

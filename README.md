@@ -110,6 +110,7 @@ func _on_physics(object_id: String, physics: ClockgroveTypes.Physics) -> void:
 		bodies[object_id] = body
 	body.mass = physics.mass_grams / 1000.0
 	body.freeze = not physics.movable
+	body.physics_material_override = physics.physics_material()
 	var collider: CollisionShape3D = body.get_child(0)
 	match physics.shape:
 		"sphere":
