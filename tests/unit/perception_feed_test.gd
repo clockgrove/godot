@@ -118,6 +118,9 @@ func _test_perception() -> void:
 	record.detailLevel = "full"
 	record.actorId = "fixture.keeper"
 	record.targetId = "fixture.crate"
+	record.speech = {
+		"kind": "whisper", "speakerPersonaId": "persona.ada", "text": "Meet me at dawn."
+	}
 	_send(record)
 	var perceived := _only("perceived")
 	_expect(perceived.size() == 1, "one perceived, not %s" % [perceived])
@@ -126,6 +129,9 @@ func _test_perception() -> void:
 		_expect(got.cursor == "cursor-1", "the cursor")
 		_expect(got.description == record.description, "the description")
 		_expect(got.actorId == "fixture.keeper", "the actor at full detail")
+		_expect(
+			got.speech == record.speech, "the speech at full detail, not %s" % [got.get("speech")]
+		)
 		_expect(got.simulationTime == "79200000", "the simulation time as a decimal string")
 	_expect(_socket().sent.size() == sent_before + 1, "one control sent")
 	_expect(
@@ -170,10 +176,21 @@ func _test_malformed() -> void:
 	too_long.description = "a".repeat(4095) + String.chr(0x1F56F)
 	var blank := _perception("cursor-1")
 	blank.description = " \n\t"
+	var reduced_speech := _perception("cursor-1")
+	reduced_speech.speech = _speech("Meet me at dawn.")
+	var unknown_kind := _spoken("Meet me at dawn.")
+	unknown_kind.speech.kind = "shout"
+	var extra_field := _spoken("Meet me at dawn.")
+	extra_field.speech.volume = "low"
 	var cases := {
 		"an actorId at reduced detail": reduced_actor,
 		"a description of 4097 UTF-16 units": too_long,
 		"a blank description": blank,
+		"speech at reduced detail": reduced_speech,
+		"speech of an unknown kind": unknown_kind,
+		"speech with an unknown field": extra_field,
+		"blank speech": _spoken(" \n\t"),
+		"speech of 513 UTF-16 units": _spoken("a".repeat(511) + String.chr(0x1F56F)),
 	}
 	for what: String in cases:
 		_start()
@@ -188,6 +205,8 @@ func _test_malformed() -> void:
 	at_limit.description = "a".repeat(4094) + String.chr(0x1F56F)
 	_send(at_limit)
 	_expect(_only("perceived").size() == 1, "a description of 4096 UTF-16 units perceived")
+	_send(_spoken("a".repeat(510) + String.chr(0x1F56F)))
+	_expect(_only("perceived").size() == 1, "speech of 512 UTF-16 units perceived")
 
 
 func _test_describe_space() -> void:
@@ -292,6 +311,18 @@ func _perception(cursor: String) -> Dictionary:
 		"simulationTime": "79200000",
 		"description": "You hear footsteps on the stairs.",
 	}
+
+
+## A full-detail perception that carries `text` as speech.
+func _spoken(text: String) -> Dictionary:
+	var record := _perception("cursor-1")
+	record.detailLevel = "full"
+	record.speech = _speech(text)
+	return record
+
+
+func _speech(text: String) -> Dictionary:
+	return {"kind": "whisper", "speakerPersonaId": "persona.ada", "text": text}
 
 
 func _control(fields: Dictionary) -> String:

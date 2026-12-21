@@ -31,6 +31,7 @@ const MODALITIES: Array[String] = [
 	"sight", "sound", "smell", "touch", "social", "system", "interpreted"
 ]
 const DETAIL_LEVELS: Array[String] = ["full", "reduced"]
+const SPEECH_KINDS: Array[String] = ["say", "emote", "whisper"]
 const PERCEPTION_FIELDS: Array[String] = [
 	"protocolVersion",
 	"type",
@@ -45,6 +46,8 @@ const PERCEPTION_FIELDS: Array[String] = [
 ]
 ## A perception's description, in UTF-16 code units.
 const MAX_DESCRIPTION_UNITS := 4096
+## A perception's spoken words, in UTF-16 code units.
+const MAX_SPEECH_UNITS := 512
 
 # Nonblank: one character that is not ECMAScript whitespace, as the protocol's JSON Schema means.
 static var _nonblank := RegEx.create_from_string(
@@ -83,9 +86,9 @@ func decode(value: Dictionary) -> Dictionary:
 	return _d._fail("control.type", "unknown control type")
 
 
-# Only a full-detail perception names its actor and target.
+# Only a full-detail perception names its actor and target, or carries spoken words.
 func _perception(value: Dictionary) -> Dictionary:
-	var optional := ["actorId", "targetId"] if value.get("detailLevel") == "full" else []
+	var optional := ["actorId", "targetId", "speech"] if value.get("detailLevel") == "full" else []
 	if not (
 		_d._object(value, "perception", PERCEPTION_FIELDS, optional)
 		and _d._id(value.cursor, "perception.cursor")
@@ -98,12 +101,27 @@ func _perception(value: Dictionary) -> Dictionary:
 		and _text(value.description, "perception.description")
 		and _d._optional(value, "actorId", "perception", _d._id)
 		and _d._optional(value, "targetId", "perception", _d._id)
+		and _d._optional(value, "speech", "perception", _speech)
 	):
 		return {}
 	# Godot strings hold code points; a character beyond the BMP is two UTF-16 units.
 	if value.description.to_utf16_buffer().size() > 2 * MAX_DESCRIPTION_UNITS:
 		return _d._fail("perception.description", "is over %d UTF-16 units" % MAX_DESCRIPTION_UNITS)
 	return {"kind": "perception", "perception": value}
+
+
+func _speech(value: Variant, path: String) -> bool:
+	if not (
+		_d._object(value, path, ["kind", "speakerPersonaId", "text"], [])
+		and _d._one_of(value.kind, path + ".kind", SPEECH_KINDS)
+		and _d._id(value.speakerPersonaId, path + ".speakerPersonaId")
+		and _text(value.text, path + ".text")
+	):
+		return false
+	return (
+		value.text.to_utf16_buffer().size() <= 2 * MAX_SPEECH_UNITS
+		or _d._no(path + ".text", "is over %d UTF-16 units" % MAX_SPEECH_UNITS)
+	)
 
 
 func _space_description(value: Dictionary) -> Dictionary:
