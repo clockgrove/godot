@@ -7,5 +7,5 @@ version = 1
 [[annotations]]
 precedence = "override"
 path = "**"
-SPDX-FileCopyrightText = "2026 Clockgrove"
+SPDX-FileCopyrightText = "2026 Kirk Marple"
 SPDX-License-Identifier = "MIT"
