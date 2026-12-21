@@ -686,8 +686,15 @@ func _entity(value: Variant, path: String) -> bool:
 
 func _physics(value: Variant, path: String) -> bool:
 	if not (
-		_object(value, path, ["movable", "mass", "material", "shape", "breakable"], [])
+		_object(
+			value,
+			path,
+			["movable", "mass", "material", "shape", "breakable", "friction", "restitution"],
+			[]
+		)
 		and _integer(value.mass, path + ".mass", 1, MAX_SAFE_INTEGER)
+		and _number(value.friction, path + ".friction", 0.0, 2.0)
+		and _number(value.restitution, path + ".restitution", 0.0, 1.0)
 		and _id(value.material, path + ".material")
 		and _one_of(value.shape, path + ".shape", ["box", "sphere", "capsule"])
 		and (value.movable is bool and value.breakable is bool or _no(path, "has a non-bool"))
@@ -929,6 +936,14 @@ func _coordinates(value: Variant, path: String, dimensions: int) -> bool:
 func _integer(value: Variant, path: String, low: int, high: int) -> bool:
 	if not (value is float or value is int) or value != floor(value):
 		return _no(path, "is not an integer")
+	if value < low or value > high:
+		return _no(path, "is out of range")
+	return true
+
+
+func _number(value: Variant, path: String, low: float, high: float) -> bool:
+	if not (value is float or value is int):
+		return _no(path, "is not a number")
 	if value < low or value > high:
 		return _no(path, "is out of range")
 	return true

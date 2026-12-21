@@ -11,6 +11,7 @@ extends SceneTree
 
 const Client := preload("res://addons/clockgrove/clockgrove_client.gd")
 const Types := preload("res://addons/clockgrove/scene_types.gd")
+const Decoder := preload("res://addons/clockgrove/scene_decoder.gd")
 
 const ORIGIN := "https://world.example"
 const SCOPE := {
@@ -65,6 +66,7 @@ func _initialize() -> void:
 	var only := OS.get_cmdline_user_args()
 	var tests := {
 		"physics is typed and signalled when added, changed or removed": _test_physics,
+		"physics surfaces are decoded strictly": _test_physics_surfaces,
 		"the environment is typed and signalled when it differs": _test_environment,
 		"a movement's route, speed and destination are in metres": _test_movement,
 		"a cue with a pose is positioned after it is received": _test_cue,
@@ -101,6 +103,11 @@ func _test_physics() -> void:
 	_expect(physics != null and physics.movable and not physics.breakable, "movable, unbreakable")
 	_expect(physics != null and physics.mass_grams == 12000, "the mass in grams")
 	_expect(physics != null and physics.material == "oak" and physics.shape == "box", "oak box")
+	_expect(physics != null and is_equal_approx(physics.friction, 0.6), "the friction")
+	_expect(physics != null and is_equal_approx(physics.restitution, 0.2), "the restitution")
+	var surface := physics.physics_material() if physics != null else PhysicsMaterial.new()
+	_expect(is_equal_approx(surface.friction, 0.6), "the body's friction")
+	_expect(is_equal_approx(surface.bounce, 0.2), "the body's bounce is the restitution")
 	_expect(_client.physics("fixture.crate").equals(physics), "physics() reads the same")
 	_expect(_client.physics("fixture.keeper") == null, "no physics for an entity without")
 	_expect(_client.physics("fixture.nobody") == null, "no physics for an absent entity")
@@ -117,18 +124,80 @@ func _test_physics() -> void:
 	_expect(changed.size() == 1 and changed[0][2].mass_grams == 9000, "the new mass")
 	_expect(changed.size() == 1 and changed[0][2].breakable, "now breakable")
 
+	crate.physics.friction = 0.03
+	_patch("3", "4", [{"op": "upsert_entity", "entity": crate}])
+	changed = _only("physics")
+	_expect(changed.size() == 1 and changed[0][1] == "fixture.crate", "friction alone signals")
+	_expect(
+		changed.size() == 1 and is_equal_approx(changed[0][2].friction, 0.03), "the new friction"
+	)
+
 	var keeper := _keeper()
 	keeper.physics = {
-		"movable": true, "breakable": false, "mass": 70000, "material": "flesh", "shape": "capsule"
+		"movable": true,
+		"breakable": false,
+		"mass": 70000,
+		"material": "flesh",
+		"shape": "capsule",
+		"friction": 1,
+		"restitution": 0,
 	}
-	_patch("3", "4", [{"op": "upsert_entity", "entity": keeper}])
+	_patch("4", "5", [{"op": "upsert_entity", "entity": keeper}])
 	var keeper_added := _only("physics")
 	_expect(keeper_added.size() == 1 and keeper_added[0][1] == "fixture.keeper", "added physics")
 	_expect(keeper_added.size() == 1 and keeper_added[0][2].shape == "capsule", "a capsule")
+	_expect(
+		keeper_added.size() == 1 and keeper_added[0][2].friction == 1.0,
+		"an integer friction is accepted"
+	)
 
-	_patch("4", "5", [{"op": "remove_entity", "objectId": "fixture.crate"}])
+	_patch("5", "6", [{"op": "remove_entity", "objectId": "fixture.crate"}])
 	_expect(_only("physics") == [["physics", "fixture.crate", null]], "removed: null")
 	_expect(_client.physics("fixture.crate") == null, "physics() is null once removed")
+
+
+func _test_physics_surfaces() -> void:
+	var at := "payload.entities[0].physics"
+	var cases := [
+		[{"friction": 0.03, "restitution": 0.1}, ""],
+		[{"friction": 0, "restitution": 0}, ""],
+		[{"friction": 2, "restitution": 1}, ""],
+		[{"friction": 2.5}, at + ".friction is out of range"],
+		[{"friction": -0.1}, at + ".friction is out of range"],
+		[{"restitution": 1.5}, at + ".restitution is out of range"],
+		[{"friction": "0.6"}, at + ".friction is not a number"],
+		[{"restitution": null}, at + ".restitution is missing"],
+		[{"grip": 1}, at + ".grip is not a known field"],
+	]
+	for case: Array in cases:
+		var projection := _projection()
+		var physics: Dictionary = projection.entities[0].physics
+		physics.merge(case[0], true)
+		if case[0].get("restitution", 0) == null:
+			physics.erase("restitution")
+		var frame := SCOPE.duplicate()
+		(
+			frame
+			. merge(
+				{
+					"protocolVersion": 1,
+					"messageId": "message-surface",
+					"sentAt": SENT_AT,
+					"lane": "projection",
+					"type": "snapshot",
+					"payload": projection,
+					"projectionRevision": "1",
+				}
+			)
+		)
+		var message := Decoder.decode_frame(JSON.stringify(frame), SCOPE)
+		if case[1].is_empty():
+			_expect(message.kind == "snapshot", "%s decodes, not %s" % [case[0], message])
+		else:
+			_expect(
+				message.kind == "broken" and message.get("error") == case[1],
+				"%s: %s, not %s" % [case[0], case[1], message]
+			)
 
 
 func _test_environment() -> void:
@@ -472,7 +541,15 @@ func _crate() -> Dictionary:
 		"pose": {"frameId": "frame.hall", "frameVersion": 1, "coordinates": ["1000", "0", "2500"]},
 		"presentation": {"kind": "placeholder", "label": "Crate"},
 		"physics":
-		{"movable": true, "breakable": false, "mass": 12000, "material": "oak", "shape": "box"},
+		{
+			"movable": true,
+			"breakable": false,
+			"mass": 12000,
+			"material": "oak",
+			"shape": "box",
+			"friction": 0.6,
+			"restitution": 0.2,
+		},
 	}
 
 
