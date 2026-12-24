@@ -13,6 +13,7 @@ These rules apply to human and agent contributors alike. [README.md](README.md) 
 - This repository is a client of [Clockgrove](https://github.com/clockgrove/clockgrove): the Godot add-on in `addons/clockgrove/`, its conformance adapter and its live journey. It never holds engine code, engine tests or world rules.
 - The engine never depends on this repository. Nothing here may be needed by the engine to build, test or run, and nothing moves out of the engine for this client.
 - Tests here prove the add-on's behaviour. A test that proves what the engine does belongs in the engine.
+- A change adds no entry to a file that unrelated changes also add to when the item can carry it itself. A list that must exist is sorted and checked against what it lists.
 
 ## Pin Clockgrove by package version
 
