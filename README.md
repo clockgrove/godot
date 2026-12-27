@@ -1,3 +1,5 @@
+<img src="assets/icon.png" width="120" height="120" alt="A smiling beaver in a hard hat, holding a mallet">
+
 # Clockgrove for Godot
 
 **A Godot 4 add-on that connects your game to a [Clockgrove](https://github.com/clockgrove/clockgrove) world: a live, persistent simulation your game draws and talks to, without writing the network protocol yourself.**
