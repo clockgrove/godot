@@ -1,4 +1,4 @@
-<img src="assets/icon.png" width="120" height="120" alt="A smiling wooden robot with a sprout on its head">
+<img src="assets/icon.png" width="120" height="120" alt="A smiling beaver in a hard hat, holding a mallet">
 
 # Clockgrove for Godot
 
