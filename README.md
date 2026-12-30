@@ -2,6 +2,9 @@
 
 # Clockgrove for Godot
 
+[![CI](https://github.com/clockgrove/godot/actions/workflows/ci.yml/badge.svg)](https://github.com/clockgrove/godot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **A Godot 4 add-on that connects your game to a [Clockgrove](https://github.com/clockgrove/clockgrove) world: a live, persistent simulation your game draws and talks to, without writing the network protocol yourself.**
 
 A Clockgrove world keeps running whether or not anyone is watching. Rain fills the water bowl. An inhabitant gets wet, gets hungry, walks to the feeder. Every one of those facts comes from a deterministic simulation and is written to a journal, with its cause. The world decides what each player may see and sends it as a scene: the spaces, the spatial frames, the entities and their poses, what each one is doing.
