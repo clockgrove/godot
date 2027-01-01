@@ -186,19 +186,19 @@ importers:
   .:
     devDependencies:
       '@clockgrove/client':
-        specifier: 0.40.0
-        version: 0.40.0
+        specifier: 0.75.0
+        version: 0.75.0
       clockgrove:
-        specifier: 0.119.0
-        version: 0.119.0(wrangler@4.177.0(@types/node@26.6.12))
+        specifier: 0.214.0
+        version: 0.214.0(wrangler@4.177.0(@types/node@26.6.12))
       wrangler:
         specifier: 4.177.0
         version: 4.177.0(@types/node@26.6.12)
 
 packages:
 
-  '@clockgrove/client@0.40.0':
-    resolution: {integrity: sha512-ySNH8AdnMaaocpIrwrZeqFNwvuJeYm2NIKVJRPLPFZRZFc7WT1F8cPb0NioecrCTSEUn0lBKq73Qh2JoPhIynQ==}
+  '@clockgrove/client@0.75.0':
+    resolution: {integrity: sha512-K2cqMW6uXk7QVxrO9cuv13dcvnLrG06a5mOgtuBeu071qQ6LnG8/D2F2gbwXS+a81+KQUbNoWplwI28WQ6AcyA==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -624,8 +624,8 @@ packages:
     resolution: {integrity: sha512-dLitG79d+GV1Nb/VYcCDFivJeK1hiukt9QjRNVOsUtTy1rR1YJsmpGGTZ3qJos+uw7WmWF4wUwBd9jxjocFC2w==}
     engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
 
-  clockgrove@0.119.0:
-    resolution: {integrity: sha512-q2NyJzyiXh6v4v2nmbUyDSqb37ur5qxcwarHkIN96e5tmxMCsNEV6eGA/NPBd0LqFB3++kUgESJFpursShZNHg==}
+  clockgrove@0.214.0:
+    resolution: {integrity: sha512-XMio2OptkMFja8cpMeDv8PbVWEw/FaY/xN2TRfnI4G0umUSlZsWLDxxYhYRqGZWdN17Owfd7bBjqr6E5ZZWiLw==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
@@ -745,7 +745,7 @@ packages:
 
 snapshots:
 
-  '@clockgrove/client@0.40.0': {}
+  '@clockgrove/client@0.75.0': {}
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
 
@@ -1013,7 +1013,7 @@ snapshots:
 
   chalk@5.3.0: {}
 
-  clockgrove@0.119.0(wrangler@4.177.0(@types/node@26.6.12)):
+  clockgrove@0.214.0(wrangler@4.177.0(@types/node@26.6.12)):
     optionalDependencies:
       wrangler: 4.177.0(@types/node@26.6.12)
 

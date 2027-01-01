@@ -7,8 +7,8 @@
     "node": "26.15.0"
   },
   "devDependencies": {
-    "@clockgrove/client": "0.40.0",
-    "clockgrove": "0.119.0",
+    "@clockgrove/client": "0.75.0",
+    "clockgrove": "0.214.0",
     "wrangler": "4.177.0"
   }
 }
